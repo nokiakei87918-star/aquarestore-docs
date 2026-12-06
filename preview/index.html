@@ -145,20 +145,7 @@
       .tag.r { right: 10px; color: var(--accent); }
       .stage.sampling { cursor: crosshair; }
       .stage.sampling canvas.orig { display: none; }
-      /* v6: 相片 sticky 固定，碌控制面板嗰陣都睇到 */
-      .stage.sticky {
-        position: sticky; top: 0; z-index: 20;
-        margin-top: 0; border-radius: 0 0 var(--radius) var(--radius);
-        max-height: 42vh; background: #02141c;
-      }
-      .stage.sticky canvas.result { max-height: 42vh; width: auto; max-width: 100%; margin: 0 auto; }
-      /* v10.12：orig 層唔再拉滿 stage（改由 JS 按 result 實際顯示框定位，見 syncOrigBox）。
-         舊寫法 height:100%＋width:100% 會將原圖拉去成個 stage 闊框——直倒相嗰陣 stage
-         框闊過相片框，原圖就被橫向拉闊（1320×2348 變 ~2.3:1 橫幅），對比冇法對齊。 */
-      @media (min-width: 561px) {
-        .stage.sticky { max-height: 52vh; }
-        .stage.sticky canvas.result { max-height: 52vh; }
-      }
+      /* 舊版網頁 .stage.sticky 固定 42vh/52vh 已由 native-ui.css + fitStageCanvas() 精準等比適配取代 */
       .sample-hint {
         display: none;
         margin-top: 10px; font-size: 13.5px; color: var(--warn); font-weight: 700;
@@ -275,91 +262,9 @@
         .status.busy .dot { animation: none; }
       }
 
-    /* ===== v11.1 WP5：版面重構 ===== */
+    /* ===== 舊版網頁雙欄／底部抽屜 CSS 已由 native-ui.css 原生三段式工作台取代 ===== */
     .workspace { display: block; }
-    .sheet-handle, .sheet-fab, .sheet-backdrop { display: none; }
-
-    /* 桌面（>=980px）：左畫布 / 右控件兩欄，控件自己捲，畫布 sticky */
-    @media (min-width: 980px) {
-      .wrap { max-width: 1200px; }
-      .workspace {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 420px);
-        column-gap: 20px;
-        align-items: start;
-      }
-      #stage        { grid-column: 1; grid-row: 1; position: sticky; top: 14px;
-                      /* 直倒相喺寬欄會左右各留一大條黑邊 → 盒仔貼住張相 */
-                      width: fit-content; max-width: 100%;
-                      margin-left: auto; margin-right: auto; }
-      #stage.sticky canvas.result { max-height: 68vh; }
-      #rawBadge     { grid-column: 1; grid-row: 2; }
-      #sampleHint   { grid-column: 1; grid-row: 3; }
-      .side {
-        grid-column: 2; grid-row: 1 / span 3;
-        display: flex; flex-direction: column; min-height: 0;
-        /* 由 JS 量度 header 實際高度後餵入，避免固定值令導出區剛好掉出視窗 */
-        max-height: var(--side-max, calc(100vh - 124px));
-        padding-left: 16px; border-left: 1px solid var(--line);
-      }
-      #controls {
-        flex: 1 1 auto; min-height: 0;
-        overflow-y: auto; overscroll-behavior: contain;
-        padding: 2px 8px 2px 0;
-      }
-      #actions {
-        flex: 0 0 auto; margin-top: 10px; padding-top: 10px;
-        border-top: 1px solid var(--line);
-        background: var(--bg);
-      }
-      #actions .btn.primary { width: 100%; justify-content: center; }
-      /* 欄窄時「最高畫質」會斷成「最高畫／質」→ 說明文字自己一行 */
-      #actions .dltier { line-height: 1.45; }
-      #actions .dltier small { display: block; margin-left: 24px; }
-    }
-
-    /* 手機／窄屏（<980px）：控件變底部抽屜，畫布保持單欄 */
-    @media (max-width: 979px) {
-      .side { display: block; }
-      #controls {
-        position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
-        max-height: 76vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
-        background: var(--panel);
-        border-top: 1px solid var(--line);
-        border-top-left-radius: 18px; border-top-right-radius: 18px;
-        padding: 4px 16px calc(92px + env(safe-area-inset-bottom)) 16px;
-        transform: translateY(106%); transition: transform .26s ease;
-        box-shadow: 0 -12px 32px rgba(0, 0, 0, .45);
-      }
-      #controls.sheet-open { transform: none; }
-      #controls.hidden { display: none; }
-      #controls h2 { font-size: 17px; }
-      .sheet-handle {
-        display: flex; align-items: center; justify-content: center; gap: 8px;
-        height: 44px; font-size: 12.5px; font-weight: 700; color: var(--ink-dim);
-        cursor: pointer; position: sticky; top: 0; background: var(--panel); z-index: 2;
-      }
-      .sheet-handle span { width: 44px; height: 4px; border-radius: 2px; background: var(--line); }
-      .sheet-fab {
-        position: fixed; right: 16px; bottom: calc(150px + env(safe-area-inset-bottom));
-        z-index: 55; display: inline-flex; align-items: center; gap: 8px;
-        padding: 13px 18px; border-radius: 999px;
-        border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
-        font-weight: 800; font-size: 14.5px; font-family: inherit;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
-      }
-      .sheet-fab.hidden { display: none; }
-      .sheet-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45); }
-      .sheet-backdrop.on { display: block; }
-      body.sheet-lock { overflow: hidden; }
-      #actions {
-        position: sticky; bottom: 0; z-index: 45;
-        background: linear-gradient(180deg, rgba(0,0,0,0) 0%, var(--bg) 38%);
-        padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
-        margin-top: 4px;
-      }
-      #actions .btn { flex: 1 1 auto; justify-content: center; }
-    }
+    .sheet-handle, .sheet-fab, .sheet-backdrop { display: none !important; }
 
     /* HSL 色片（v11.1：24 條 HSL 滑桿收成 8 個色片 + 3 條） */
     .hsl-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
@@ -448,11 +353,12 @@
       <!-- 原生編輯器頂部毛玻璃導航列（選相後顯示） -->
       <nav class="ios-navbar" aria-label="編輯器工具列">
         <div class="nav-left">
-          <button class="nav-pill-btn" id="navNewBtn" type="button">✕ 換相</button>
+          <button class="nav-pill-btn" id="navBackBtn" type="button">‹ 返回</button>
           <button class="nav-pill-btn icon-only" id="navResetBtn" type="button" aria-label="重置所有微調" title="重置所有微調">↺</button>
         </div>
         <div class="nav-center-status" id="navCenterStatus">拖動中線對比原圖</div>
         <div class="nav-right">
+          <button class="nav-pill-btn" id="navSwapBtn" type="button">換相</button>
           <button class="nav-export-btn" id="navExportBtn" type="button">導出</button>
         </div>
       </nav>
@@ -574,7 +480,7 @@
               <input type="range" id="smoothSkin" min="0" max="100" step="1" value="0" />
               <span class="val" id="smoothSkinVal">0%</span>
             </div>
-            <div class="note">磨皮只喺皮膚區做邊緣保留平滑，去皺紋豆豆唔糊五官。美白喺「手動微調」。</div>
+            <div class="note">美白與磨皮只喺 AI 皮膚選區內生效，去青綠偏色、提亮膚色同柔滑膚質，背景海色完全唔受影響。</div>
             <div class="note" id="skinNote">AI 人物分割（PP-HumanSeg）＋膚色分析：先認人，再喺人物範圍入面揀皮膚，只將皮膚區拉向中性，背景唔郁。如果偵測到皮膚少過 0.1%，會自動停用。</div>
 
           </div>
