@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>技術支援 Support — 水下調色 AquaRestore</title>
+  <style>
+    :root { color-scheme: dark; --bg: #04141d; --panel: #0a2a3a; --line: #17506b; --ink: #eaf6fa; --dim: #9dc3d1; --accent: #2fd6c8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans CJK TC", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.75; }
+    main { max-width: 760px; margin: 0 auto; padding: 36px 20px 64px; }
+    h1 { font-size: 26px; margin: 0 0 8px; }
+    h2 { font-size: 18px; margin-top: 28px; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+    p, li { color: var(--dim); font-size: 15px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 16px 0; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>技術支援與常見問題 / App Support</h1>
+    <p>應用程式：<strong>水下調色 AquaRestore</strong>（iOS · Engine v11.2）</p>
+
+    <h2>常見問題 FAQ</h2>
+    <div class="card">
+      <strong>1. 冇網絡（例如潛水船上／飛行模式）用唔用到？</strong>
+      <p>完全用到。AI 水下色彩還原模型（Shallow-UWnet）、人物皮膚分割模型（PP-HumanSeg）同 16-bit RAW 引擎全部已經內置喺 App 入面，第一次開就可以 100% 離線使用。</p>
+    </div>
+    <div class="card">
+      <strong>2. 支援咩相片格式？</strong>
+      <p>支援 JPEG、iPhone 相簿相片（系統會自動轉換 HEIC），以及 Sony RAW（<code>.ARW</code>）真 16-bit 線性解碼。</p>
+    </div>
+    <div class="card">
+      <strong>3. 點解匯入大型 ARW 檔時預設用半尺寸解碼？</strong>
+      <p>半尺寸解碼速度快 4 倍而且大幅減低 iPhone 記憶體負荷，修圖同手機高清導出畫質已經非常清晰；如需原尺寸輸出，可於匯入前勾選「RAW 全尺寸解碼」（視裝置可用記憶體自動保護）。</p>
+    </div>
+    <div class="card">
+      <strong>4. 導出時提示需要相簿權限點辦？</strong>
+      <p>請前往 iPhone「設定 → 隱私權與安全性 → 照片 → 水下調色 AquaRestore」，允許「只加入照片」或「完整取用權限」，即可一鍵將成品直接存回相簿。</p>
+    </div>
+
+    <h2>聯絡支援 / Contact Support</h2>
+    <p>如遇任何問題、建議或回饋，歡迎透過以下方式聯絡開發者：</p>
+    <ul>
+      <li>GitHub Issues：<a href="https://github.com/nokiakei/underwater-ai-restore/issues">github.com/nokiakei/underwater-ai-restore/issues</a></li>
+      <li>私隱政策：<a href="./privacy.html">查看私隱政策 Privacy Policy</a></li>
+    </ul>
+  </main>
+</body>
+</html>
