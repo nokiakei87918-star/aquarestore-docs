@@ -387,27 +387,6 @@
       var el = document.getElementById(id);
       if (el) el.addEventListener("click", function () { haptic("light"); });
     });
-
-    var infoBtn = document.getElementById("appInfoBtn");
-    var infoModal = document.getElementById("appInfoModal");
-    var infoClose = document.getElementById("appInfoClose");
-    if (infoBtn && infoModal) {
-      infoBtn.addEventListener("click", function () {
-        haptic("light");
-        infoModal.classList.remove("hidden");
-      });
-    }
-    if (infoClose && infoModal) {
-      infoClose.addEventListener("click", function () {
-        haptic("light");
-        infoModal.classList.add("hidden");
-      });
-    }
-    if (infoModal) {
-      infoModal.addEventListener("click", function (ev) {
-        if (ev.target === infoModal) infoModal.classList.add("hidden");
-      });
-    }
   }
 
   window.__UW_NATIVE__ = {
