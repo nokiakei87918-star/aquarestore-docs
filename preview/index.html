@@ -1,0 +1,4020 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" href="data:," />
+    <title>水下調色 AquaRestore</title>
+    <script>
+/* v10: RAW 引擎升級 libraw-wasm@1.6.0（本站 raw16/ 同源 module worker）。
+   舊版引擎喺 iOS WebKit 解碼必死「The index is not in the allowed range」；
+   1.6.0 經 Playwright WebKit（模擬 iOS）實測：35.9MB ARW 全尺寸真 16-bit 解碼成功（6.1 秒）。
+   wasm（1.42MB）切 20 塊 base64（raw16/wpartXX），喺 worker 內拼合經 wasmBinary 注入。 */
+</script>
+<script type="importmap">
+{"imports":{
+  "libraw-wasm":"./raw16/index.js"
+}}
+</script>
+<!-- v10: RAW 引擎檔喺 raw16/（index.js + worker.js + wpart00–19），全部同源。 -->
+<script src="./ort/ort.min.js"></script>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #04141d;
+        --bg-2: #07222f;
+        --panel: #0a2a3a;
+        --panel-2: #0d3347;
+        --line: #17506b;
+        --ink: #eaf6fa;
+        --ink-dim: #9dc3d1;
+        --ink-faint: #6d97a8;
+        --accent: #2fd6c8;
+        --accent-ink: #03222b;
+        --warn: #ffb454;
+        --danger: #ff7a7a;
+        --radius: 14px;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0; padding: 0;
+        overscroll-behavior-y: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body {
+        background:
+          radial-gradient(120% 60% at 50% -10%, #0a3648 0%, var(--bg) 55%) no-repeat,
+          var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "PingFang HK", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        min-height: 100vh;
+        -webkit-touch-callout: none;
+      }
+      button, label, summary, .dropzone, .sheet-handle {
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      .wrap {
+        max-width: 1060px;
+        margin: 0 auto;
+        padding: calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+      }
+
+      header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+      h1 { font-size: 26px; font-weight: 900; letter-spacing: .02em; margin: 0; line-height: 1.25; }
+      h1 .sub { display: block; font-size: 13px; font-weight: 500; color: var(--ink-dim); margin-top: 4px; letter-spacing: 0; }
+      .status {
+        display: inline-flex; align-items: center; gap: 8px;
+        font-size: 13px; font-weight: 700;
+        padding: 7px 12px; border-radius: 999px;
+        border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim);
+        white-space: nowrap;
+      }
+      .status .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
+      .status.ready { color: var(--accent); border-color: #1d7a72; }
+      .status.ready .dot { background: var(--accent); }
+      .status.error { color: var(--danger); border-color: #7a3434; }
+      .status.error .dot { background: var(--danger); }
+      .status.busy .dot { background: var(--warn); animation: pulse 1s ease-in-out infinite; }
+      .offstat { font-size: 12px; color: var(--ink-dim); margin-top: 6px; width: 100%; }
+      @keyframes pulse { 50% { opacity: .35; } }
+
+      /* ---- upload zone ---- */
+      .dropzone {
+        margin-top: 16px;
+        border: 2px dashed var(--line);
+        border-radius: var(--radius);
+        background: var(--bg-2);
+        padding: 44px 20px;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color .15s, background .15s;
+      }
+      .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: var(--panel); }
+      .dropzone svg { width: 52px; height: 52px; stroke: var(--accent); }
+      .dropzone .big { font-size: 19px; font-weight: 700; margin-top: 12px; }
+      .dropzone .small { font-size: 13.5px; color: var(--ink-dim); margin-top: 6px; line-height: 1.7; }
+      .dropzone .small b { color: var(--ink); }
+
+      /* ---- stage / compare ---- */
+      .stage {
+        margin-top: 16px;
+        position: relative;
+        border-radius: var(--radius);
+        overflow: hidden;
+        background: #000;
+        border: 1px solid var(--line);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        line-height: 0;
+      }
+      .stage canvas.result { display: block; width: 100%; height: auto; }
+      .stage canvas.orig {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+      }
+      .stage .divider {
+        position: absolute; top: 0; bottom: 0; width: 2px;
+        background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 0 14px rgba(0,0,0,.5);
+        transform: translateX(-1px);
+        pointer-events: none;
+      }
+      .stage .divider::after {
+        content: "◂ ▸";
+        position: absolute; top: 50%; left: 50%;
+        transform: translate(-50%, -50%);
+        background: #fff; color: #07303f;
+        font-size: 11px; font-weight: 900; letter-spacing: 1px;
+        padding: 6px 7px; border-radius: 999px; line-height: 1;
+        box-shadow: 0 2px 10px rgba(0,0,0,.5);
+        white-space: nowrap;
+      }
+      .tag {
+        position: absolute; top: 10px; z-index: 3;
+        font-size: 12px; font-weight: 700; line-height: 1;
+        padding: 6px 10px; border-radius: 999px;
+        background: rgba(2, 20, 28, .72); color: #dff4f9;
+        pointer-events: none;
+      }
+      .tag.l { left: 10px; }
+      .tag.r { right: 10px; color: var(--accent); }
+      .stage.sampling { cursor: crosshair; }
+      .stage.sampling canvas.orig { display: none; }
+      /* v6: 相片 sticky 固定，碌控制面板嗰陣都睇到 */
+      .stage.sticky {
+        position: sticky; top: 0; z-index: 20;
+        margin-top: 0; border-radius: 0 0 var(--radius) var(--radius);
+        max-height: 42vh; background: #02141c;
+      }
+      .stage.sticky canvas.result { max-height: 42vh; width: auto; max-width: 100%; margin: 0 auto; }
+      /* v10.12：orig 層唔再拉滿 stage（改由 JS 按 result 實際顯示框定位，見 syncOrigBox）。
+         舊寫法 height:100%＋width:100% 會將原圖拉去成個 stage 闊框——直倒相嗰陣 stage
+         框闊過相片框，原圖就被橫向拉闊（1320×2348 變 ~2.3:1 橫幅），對比冇法對齊。 */
+      @media (min-width: 561px) {
+        .stage.sticky { max-height: 52vh; }
+        .stage.sticky canvas.result { max-height: 52vh; }
+      }
+      .sample-hint {
+        display: none;
+        margin-top: 10px; font-size: 13.5px; color: var(--warn); font-weight: 700;
+      }
+      .sample-hint.on { display: block; }
+
+      .rawbadge {
+        margin-top: 10px; font-size: 13px; font-weight: 700; color: var(--accent);
+        border: 1px solid #1d7a72; background: var(--bg-2); border-radius: 10px;
+        padding: 8px 12px; line-height: 1.6;
+      }
+      .rawbadge small { color: var(--ink-dim); font-weight: 500; }
+
+      /* ---- controls ---- */
+      .controls {
+        margin-top: 16px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px 18px 8px;
+      }
+      .controls h2 { font-size: 15px; font-weight: 900; margin: 4px 0 10px; color: var(--ink); }
+      .controls h2:not(:first-child) { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px; }
+      .row { display: grid; grid-template-columns: 92px 1fr 58px; align-items: center; gap: 10px; padding: 3px 0; }
+      .row label { font-size: 14.5px; font-weight: 700; }
+      .row .val { font-size: 13.5px; font-weight: 700; color: var(--accent); text-align: right; font-variant-numeric: tabular-nums; }
+      input[type="range"] {
+        -webkit-appearance: none; appearance: none;
+        width: 100%; height: 44px; background: transparent; cursor: pointer; margin: 0;
+        touch-action: pan-y;
+      }
+      input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--panel-2); border: 1px solid var(--line); }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none; appearance: none;
+        width: 22px; height: 22px; border-radius: 50%;
+        background: var(--accent); border: 2px solid #bdf3ed;
+        margin-top: -9px; box-shadow: 0 1px 6px rgba(0,0,0,.5);
+      }
+      input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--panel-2); border: 1px solid var(--line); }
+      input[type="range"]::-moz-range-thumb { width: 19px; height: 19px; border-radius: 50%; background: var(--accent); border: 2px solid #bdf3ed; }
+      input[type="range"]:disabled { opacity: .35; cursor: not-allowed; }
+
+      .btnrow { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 14px; }
+      button.btn {
+        font-family: inherit; font-size: 14.5px; font-weight: 700;
+        border-radius: 10px; padding: 10px 16px; min-height: 44px;
+        border: 1px solid var(--line); background: var(--panel-2); color: var(--ink);
+        cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+      }
+      button.btn:hover { border-color: var(--accent); }
+      button.btn:disabled { opacity: .4; cursor: not-allowed; }
+      button.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+      button.btn.active { background: var(--warn); border-color: var(--warn); color: #33200a; }
+      .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,.5); background: transparent; display: none; }
+      .swatch.on { display: inline-block; }
+      .note { font-size: 12.5px; color: var(--ink-faint); line-height: 1.7; padding-bottom: 12px; }
+
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+      /* v10.9: 導出分級選擇 */
+      .dltiers { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; margin-bottom: 2px; }
+      .dltier {
+        display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+        border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px;
+        font-size: 13.5px; background: var(--bg-2); color: var(--ink);
+      }
+      .dltier small { color: var(--ink-faint); font-size: 12px; }
+      .dltier:has(input:checked) { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+      .dltier:has(input:checked) small { color: var(--accent-ink); opacity: .75; }
+      .dltier input { accent-color: var(--accent-ink); margin: 0; }
+      .actions .btn { padding: 12px 20px; font-size: 15px; }
+
+      .errbox {
+        display: none; margin-top: 14px;
+        background: #3d1420; border: 1px solid #8a2f3f; color: #ffd9d9;
+        border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.6;
+      }
+      .errbox.on { display: block; }
+
+      /* v10.6: 下載結果兜底區（顯示出圖俾 iOS 用戶長按儲存） */
+      .dlresult {
+        margin-top: 14px; background: #0e2a1a; border: 1px solid #2f7a4d; color: #d9ffe4;
+        border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.7;
+      }
+      .dlresult img { display: block; max-width: 100%; border-radius: 8px; margin-top: 10px; }
+      .dlbar { height: 10px; border-radius: 5px; background: #123527; margin-top: 10px; overflow: hidden; }
+      .dlbar div { height: 100%; width: 0%; background: var(--accent); border-radius: 5px; transition: width .2s; }
+
+      footer { margin-top: 26px; font-size: 12.5px; color: var(--ink-faint); line-height: 1.8; }
+      .hidden { display: none !important; }
+
+      /* ---- v4: 選擇性調整 ---- */
+      details.sel {
+        border: 1px solid var(--line); border-radius: 10px;
+        margin: 10px 0 12px; background: var(--bg-2);
+      }
+      details.sel summary {
+        padding: 12px 14px; font-weight: 900; font-size: 15px;
+        cursor: pointer; list-style: none; outline: none;
+      }
+      details.sel summary::-webkit-details-marker { display: none; }
+      details.sel summary::before { content: "▸ "; color: var(--accent); }
+      details.sel[open] summary::before { content: "▾ "; }
+      details.sel .sel-body { padding: 2px 14px 10px; }
+      .sel-sub { font-size: 13px; font-weight: 900; color: var(--accent); margin: 12px 0 2px; }
+      .sel-sub:first-child { margin-top: 4px; }
+
+      @media (max-width: 560px) {
+        h1 { font-size: 22px; }
+        .row { grid-template-columns: 76px 1fr 50px; gap: 8px; }
+        .controls { padding: 14px 14px 4px; }
+        .dropzone { padding: 34px 14px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .status.busy .dot { animation: none; }
+      }
+
+    /* ===== v11.1 WP5：版面重構 ===== */
+    .workspace { display: block; }
+    .sheet-handle, .sheet-fab, .sheet-backdrop { display: none; }
+
+    /* 桌面（>=980px）：左畫布 / 右控件兩欄，控件自己捲，畫布 sticky */
+    @media (min-width: 980px) {
+      .wrap { max-width: 1200px; }
+      .workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 420px);
+        column-gap: 20px;
+        align-items: start;
+      }
+      #stage        { grid-column: 1; grid-row: 1; position: sticky; top: 14px;
+                      /* 直倒相喺寬欄會左右各留一大條黑邊 → 盒仔貼住張相 */
+                      width: fit-content; max-width: 100%;
+                      margin-left: auto; margin-right: auto; }
+      #stage.sticky canvas.result { max-height: 68vh; }
+      #rawBadge     { grid-column: 1; grid-row: 2; }
+      #sampleHint   { grid-column: 1; grid-row: 3; }
+      .side {
+        grid-column: 2; grid-row: 1 / span 3;
+        display: flex; flex-direction: column; min-height: 0;
+        /* 由 JS 量度 header 實際高度後餵入，避免固定值令導出區剛好掉出視窗 */
+        max-height: var(--side-max, calc(100vh - 124px));
+        padding-left: 16px; border-left: 1px solid var(--line);
+      }
+      #controls {
+        flex: 1 1 auto; min-height: 0;
+        overflow-y: auto; overscroll-behavior: contain;
+        padding: 2px 8px 2px 0;
+      }
+      #actions {
+        flex: 0 0 auto; margin-top: 10px; padding-top: 10px;
+        border-top: 1px solid var(--line);
+        background: var(--bg);
+      }
+      #actions .btn.primary { width: 100%; justify-content: center; }
+      /* 欄窄時「最高畫質」會斷成「最高畫／質」→ 說明文字自己一行 */
+      #actions .dltier { line-height: 1.45; }
+      #actions .dltier small { display: block; margin-left: 24px; }
+    }
+
+    /* 手機／窄屏（<980px）：控件變底部抽屜，畫布保持單欄 */
+    @media (max-width: 979px) {
+      .side { display: block; }
+      #controls {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+        max-height: 76vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+        background: var(--panel);
+        border-top: 1px solid var(--line);
+        border-top-left-radius: 18px; border-top-right-radius: 18px;
+        padding: 4px 16px calc(92px + env(safe-area-inset-bottom)) 16px;
+        transform: translateY(106%); transition: transform .26s ease;
+        box-shadow: 0 -12px 32px rgba(0, 0, 0, .45);
+      }
+      #controls.sheet-open { transform: none; }
+      #controls.hidden { display: none; }
+      #controls h2 { font-size: 17px; }
+      .sheet-handle {
+        display: flex; align-items: center; justify-content: center; gap: 8px;
+        height: 44px; font-size: 12.5px; font-weight: 700; color: var(--ink-dim);
+        cursor: pointer; position: sticky; top: 0; background: var(--panel); z-index: 2;
+      }
+      .sheet-handle span { width: 44px; height: 4px; border-radius: 2px; background: var(--line); }
+      .sheet-fab {
+        position: fixed; right: 16px; bottom: calc(150px + env(safe-area-inset-bottom));
+        z-index: 55; display: inline-flex; align-items: center; gap: 8px;
+        padding: 13px 18px; border-radius: 999px;
+        border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+        font-weight: 800; font-size: 14.5px; font-family: inherit;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+      }
+      .sheet-fab.hidden { display: none; }
+      .sheet-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45); }
+      .sheet-backdrop.on { display: block; }
+      body.sheet-lock { overflow: hidden; }
+      #actions {
+        position: sticky; bottom: 0; z-index: 45;
+        background: linear-gradient(180deg, rgba(0,0,0,0) 0%, var(--bg) 38%);
+        padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+        margin-top: 4px;
+      }
+      #actions .btn { flex: 1 1 auto; justify-content: center; }
+    }
+
+    /* HSL 色片（v11.1：24 條 HSL 滑桿收成 8 個色片 + 3 條） */
+    .hsl-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+    .hsl-chip {
+      width: 34px; height: 34px; border-radius: 50%; cursor: pointer;
+      border: 2px solid transparent; padding: 0; background: var(--chip);
+      box-shadow: 0 0 0 1px var(--line) inset; font-size: 0;
+    }
+    .hsl-chip[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+    .hsl-pane.hidden { display: none; }
+    .hsl-pane .row:first-child { margin-top: 2px; }
+
+    /* iOS 原生介面補充：分享按鈕、隱私與支援面板 */
+    .native-share-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+    .native-share-row.hidden { display: none; }
+    .footer-links { margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .link-btn {
+      background: transparent; border: 1px solid var(--line); color: var(--accent);
+      border-radius: 999px; padding: 6px 14px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .app-modal {
+      position: fixed; inset: 0; z-index: 9999;
+      background: rgba(2, 10, 15, .78);
+      display: flex; align-items: flex-end; justify-content: center;
+      padding: env(safe-area-inset-top) 12px calc(12px + env(safe-area-inset-bottom));
+    }
+    .app-modal.hidden { display: none; }
+    .app-modal-card {
+      width: 100%; max-width: 560px; max-height: 82vh; overflow-y: auto;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+      padding: 20px 20px 24px; color: var(--ink);
+      box-shadow: 0 20px 50px rgba(0,0,0,.55);
+    }
+    .app-modal-card h3 { margin: 0 0 10px; font-size: 18px; color: var(--accent); }
+    .app-modal-card p, .app-modal-card li { font-size: 13.5px; line-height: 1.7; color: var(--ink-dim); }
+    .app-modal-card ul { padding-left: 18px; margin: 8px 0 14px; }
+    .row.iap-locked { cursor: pointer; }
+    .row.iap-locked input[type="range"] { opacity: .48; cursor: pointer; }
+    .pro-lock-badge {
+      display: inline-flex; align-items: center; gap: 3px;
+      font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: rgba(255, 180, 84, .16); color: var(--warn);
+      border: 1px solid rgba(255, 180, 84, .38); margin-left: 4px; vertical-align: middle;
+    }
+    .pro-lock-badge.unlocked {
+      background: rgba(47, 214, 200, .14); color: var(--accent);
+      border-color: rgba(47, 214, 200, .35);
+    }
+    .support-note-box {
+      background: rgba(47, 214, 200, .08); border: 1px solid rgba(47, 214, 200, .28);
+      border-radius: 12px; padding: 12px 14px; margin: 10px 0 12px;
+      font-size: 13px; color: var(--ink); line-height: 1.65;
+    }
+    .support-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+    .support-status { min-height: 20px; font-size: 12.5px; text-align: center; margin-top: 8px; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <h1>水下調色 AquaRestore
+          <span class="sub">Shallow-UWnet 神經網絡一鍵去藍綠偏色，100% 裝置本機離線運算，相片絕不上傳。</span>
+        </h1>
+        <div class="status busy" id="modelStatus"><span class="dot"></span><span id="modelStatusText">AI 模型載入中…</span></div>
+        <div class="offstat" id="offlineStatus">✅ 離線就緒（內置完整 AI 引擎 · v1.0）</div>
+      </header>
+
+      <div class="errbox" id="errBox"></div>
+
+      <!-- 上傳區 -->
+      <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="從相簿或檔案選取相片">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="15" rx="2"></rect>
+          <circle cx="9" cy="10" r="1.6"></circle>
+          <path d="M3 17l5-4 4 3 3-2 6 5"></path>
+          <path d="M12 2v3M10 3.5L12 1.5 14 3.5"></path>
+        </svg>
+        <div class="big">點此從相簿或檔案選取水下相片</div>
+        <div class="small">支援 <b>JPEG / HEIC（相簿自動轉檔）</b> 同 <b>Sony RAW（.ARW，16-bit 真實解碼）</b><br />AI 自動還原高調清水藍，再提供 47 項專業色彩與皮膚微調。</div>
+        <label onclick="event.stopPropagation()" style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px;font-size:13px;color:var(--ink-dim);cursor:pointer"><input type="checkbox" id="rawFullToggle" style="width:17px;height:17px" /> RAW 全尺寸解碼（較慢、較食記憶體；唔勾 = 半尺寸，快好多，修圖夠用）</label>
+      </div>
+      <input type="file" id="fileInput" accept=".arw,.jpg,.jpeg,image/jpeg,image/heic,image/heif,image/png,image/*" class="hidden" />
+
+      <!-- 對比舞台 -->
+      <!-- v11.1 WP5：workspace 容器。桌面 = 左畫布 / 右控件兩欄；手機 = 單欄 + 底部抽屜 -->
+      <div class="workspace" id="workspace">
+      <div class="stage hidden sticky" id="stage">
+        <canvas class="result" id="resultCanvas"></canvas>
+        <canvas class="orig" id="origCanvas"></canvas>
+        <div class="tag l">原圖</div>
+        <div class="tag r">還原</div>
+        <div class="divider" id="divider"></div>
+      </div>
+      <div class="rawbadge hidden" id="rawBadge"></div>
+      <div class="sample-hint" id="sampleHint">💧 取樣模式：撳相入面最白或者中性灰嘅位置（例如白牆、白衫），做白平衡基準。</div>
+
+      <!-- 控制區 -->
+      <div class="side" id="side">
+      <section class="controls hidden" id="controls">
+        <div class="sheet-handle" id="sheetHandle" role="button" tabindex="0" aria-label="收起調整面板"><span></span>調整</div>
+        <h2>AI 還原</h2>
+        <div class="row">
+          <label for="aiStrength">AI 強度</label>
+          <input type="range" id="aiStrength" min="0" max="100" step="1" value="100" />
+          <span class="val" id="aiStrengthVal">100%</span>
+        </div>
+        <div class="btnrow">
+          <button class="btn" id="aiReoptBtn" type="button">🤖 用 AI 重新還原（由原圖）</button>
+          <button class="btn" id="aiAutoBtn" type="button">✨ AI 自動微調</button>
+        </div>
+        <div class="note">AI 重新還原：返去原圖重新跑一次 AI，撳幾多次結果都一樣，唔會疊加、唔會越跑越過火。AI 自動微調：分析相片，自動設定一組參數。</div>
+
+        <h2>手動微調</h2>
+        <div class="btnrow">
+          <button class="btn" id="wbBtn" type="button">💧 水滴白平衡取樣</button>
+          <span class="swatch" id="wbSwatch"></span>
+          <button class="btn" id="wbClearBtn" type="button" disabled>清除白平衡</button>
+        </div>
+        <div class="row">
+          <label for="temp">色溫</label>
+          <input type="range" id="temp" min="-100" max="100" step="1" value="0" />
+          <span class="val" id="tempVal">0</span>
+        </div>
+        <div class="row">
+          <label for="tint">色調</label>
+          <input type="range" id="tint" min="-100" max="100" step="1" value="0" />
+          <span class="val" id="tintVal">0</span>
+        </div>
+        <div class="row">
+          <label for="bright">亮度</label>
+          <input type="range" id="bright" min="-50" max="50" step="1" value="0" />
+          <span class="val" id="brightVal">0</span>
+        </div>
+        <div class="note"><label><input type="checkbox" id="legacyBright" /> 舊預設（亮度 +25，v10.12 行為）</label></div>
+        <div class="row">
+          <label for="whiten">美白 <span class="pro-lock-badge" style="display:none">🔒 支持解鎖</span></label>
+          <input type="range" id="whiten" min="0" max="100" step="1" value="0" />
+          <span class="val" id="whitenVal">0%</span>
+        </div>
+        <div class="note hidden" id="whitenNote"></div>
+        <div class="note">貼士：先用 AI 強度定大方向；藍水相可以將色溫推向暖（正數）補返紅色；皮膚偏青就加少少美白。</div>
+
+        <!-- v5: 專業調整面板（由 JS 生成：基本/顏色/細節/效果） -->
+        <div id="proGroups"></div>
+
+        <!-- v4: 選擇性調整 -->
+        <details class="sel" id="selDetails" open>
+          <summary>🎯 選擇性調整（皮膚選區）</summary>
+          <div class="sel-body">
+            <div class="sel-sub">🤚 皮膚選區白平衡</div>
+            <div class="btnrow">
+              <button class="btn" id="skinBtn" type="button">🤚 皮膚選區：開</button>
+              <button class="btn" id="skinMaskBtn" type="button">👁️ 睇皮膚範圍</button>
+            </div>
+            <div class="row">
+              <label for="skinStrength">皮膚強度</label>
+              <input type="range" id="skinStrength" min="0" max="100" step="1" value="70" />
+              <span class="val" id="skinStrengthVal">70%</span>
+            </div>
+            <div class="row">
+              <label for="smoothSkin">✨ 磨皮 <span class="pro-lock-badge" style="display:none">🔒 支持解鎖</span></label>
+              <input type="range" id="smoothSkin" min="0" max="100" step="1" value="0" />
+              <span class="val" id="smoothSkinVal">0%</span>
+            </div>
+            <div class="note">磨皮只喺皮膚區做邊緣保留平滑，去皺紋豆豆唔糊五官。美白喺「手動微調」。</div>
+            <div class="note" id="skinNote">AI 人物分割（PP-HumanSeg）＋膚色分析：先認人，再喺人物範圍入面揀皮膚，只將皮膚區拉向中性，背景唔郁。如果偵測到皮膚少過 0.1%，會自動停用。</div>
+
+          </div>
+        </details>
+      </section>
+
+      <div class="actions hidden" id="actions">
+        <div class="dltiers" role="radiogroup" aria-label="導出畫質">
+          <label class="dltier"><input type="radio" name="dlTier" value="mobile" checked /> 📱 手機高清 <small id="dlMobileNote">最長邊 2400px・JPEG 0.95</small></label>
+          <label class="dltier"><input type="radio" name="dlTier" value="max" /> 🖼 最高畫質 <small id="dlMaxNote">原圖尺寸・JPEG 1.0</small></label>
+        </div>
+        <button class="btn primary" id="downloadBtn" type="button">⬇ 導出相片（手機高清）</button>
+        <button class="btn" id="resetBtn" type="button">↺ 重置微調</button>
+        <button class="btn" id="newPhotoBtn" type="button">換一張相</button>
+      </div>
+      </div><!-- /side -->
+      </div><!-- /workspace -->
+      <div class="dlresult hidden" id="dlResult">
+        <div id="dlText"></div>
+        <div class="native-share-row hidden" id="nativeShareRow">
+          <button class="btn primary" id="nativeShareBtn" type="button">📤 系統分享 / 傳送相片</button>
+        </div>
+        <div class="dlbar hidden" id="dlBar"><div id="dlBarFill"></div></div>
+        <img id="dlImg" alt="還原完成圖" />
+      </div>
+
+      <button class="sheet-fab hidden" id="sheetFab" type="button">🎛 調整</button>
+      <div class="sheet-backdrop" id="sheetBackdrop"></div>
+
+      <footer>
+        內置模型：Shallow-UWnet（水下色彩還原）＋ PP-HumanSeg（人物皮膚分割）＋ LibRaw 1.6.0（Sony ARW 16-bit 真實解碼）。全部運算於本機離線執行，相片與任何資料絕不上傳。<br />App 版本 v1.0 · 核心引擎 v11.2 · 全功能離線版（無廣告、無追蹤）
+        <div class="footer-links">
+          <button class="link-btn" id="openSupportModalBtn" type="button" style="display:none">☕ 支持作者・解鎖人像美白</button>
+          <button class="link-btn" id="appInfoBtn" type="button">🔒 私隱聲明與使用說明</button>
+        </div>
+      </footer>
+
+      <!-- 支持作者・永久解鎖人像美膚（Apple StoreKit 2 Non-Consumable IAP） -->
+      <div class="app-modal hidden" id="supportModal" role="dialog" aria-modal="true" aria-labelledby="supportModalTitle">
+        <div class="app-modal-card">
+          <h3 id="supportModalTitle">☕ 支持獨立潛水作者・解鎖人像美膚</h3>
+          <div class="support-note-box">
+            呢套水下調色工具由澳門潛水人獨立開發。核心 AI 去藍綠、47 項專業調色、Sony 16-bit RAW 解碼與高畫質導出<strong>永久免費、無廣告、無訂閱</strong>。<br />
+            如果你覺得呢套工具幫到你修好潛水相，歡迎一次性付款支持作者持續維護，同時永久解鎖人像美膚功能！
+          </div>
+          <ul>
+            <li><strong>人像皮膚美白</strong>：AI 人物分割保護海色背景，只提亮自然膚色。</li>
+            <li><strong>自然人像磨皮</strong>：邊緣保留平滑處理，柔和膚質唔糊五官。</li>
+            <li><strong>一次支持、永久有效</strong>：透過 Apple App Store 內購安全驗權，潛水船上 100% 離線照用，換新 iPhone 可隨時免費恢復購買。</li>
+          </ul>
+          <div class="support-actions">
+            <button class="btn primary" id="supportBuyBtn" type="button" style="width:100%">☕ 支持作者並永久解鎖（US$1.99）</button>
+            <button class="btn" id="supportRestoreBtn" type="button" style="width:100%">↺ 恢復購買（Restore Purchases）</button>
+            <button class="btn" id="supportCloseBtn" type="button" style="width:100%;opacity:.82">先繼續用免費功能</button>
+          </div>
+          <div class="support-status" id="supportStatusMsg"></div>
+        </div>
+      </div>
+
+      <div class="app-modal hidden" id="appInfoModal" role="dialog" aria-modal="true" aria-labelledby="appInfoTitle">
+        <div class="app-modal-card">
+          <h3 id="appInfoTitle">🔒 私隱聲明與使用說明</h3>
+          <p><strong>零資料收集（Data Not Collected）</strong>：水下調色 AquaRestore 完全於你的 iPhone / iPad 本機離線運算，無需網絡連線、無帳號系統、無第三方追蹤或廣告 SDK。</p>
+          <ul>
+            <li><strong>相片私隱</strong>：所有 JPEG、HEIC 及 Sony ARW 原始檔只在裝置記憶體解碼與處理，永不上傳任何伺服器。</li>
+            <li><strong>相簿權限</strong>：只於你按下「導出相片」時請求「只加入照片」權限，將還原相片（保留原始 EXIF）存回系統相簿。</li>
+            <li><strong>RAW 小貼士</strong>：預設「半尺寸解碼」速度快 4 倍且最穩定；如需 100% 原始解像度可於揀相前勾選全尺寸。</li>
+            <li><strong>潛水離線使用</strong>：AI 模型已完整內置於 App 安裝包，船宿或飛行模式下打開即用。</li>
+          </ul>
+          <button class="btn primary" id="appInfoClose" type="button" style="width:100%">明白，關閉</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+    "use strict";
+    /* ============ 模型（分塊載入，model.partXX） ============ */
+    var MODEL_PARTS = 13;
+
+    function b64ToBytes(b64) {
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    /* ============ DOM ============ */
+    function $(id) { return document.getElementById(id); }
+    var statusEl = $("modelStatus"), statusText = $("modelStatusText");
+    var errBox = $("errBox");
+    var dropzone = $("dropzone"), fileInput = $("fileInput");
+    var stage = $("stage"), resultCanvas = $("resultCanvas"), origCanvas = $("origCanvas");
+    var divider = $("divider"), sampleHint = $("sampleHint");
+    var controls = $("controls"), actions = $("actions");
+
+    /* ===== v11.1 WP5：手機底部抽屜 ===== */
+    var sheetFab = $("sheetFab"), sheetBackdrop = $("sheetBackdrop"), sheetHandle = $("sheetHandle");
+    function setSheet(open) {
+      if (!controls) return;
+      controls.classList.toggle("sheet-open", !!open);
+      if (sheetBackdrop) sheetBackdrop.classList.toggle("on", !!open);
+      document.body.classList.toggle("sheet-lock", !!open);
+    }
+    if (sheetFab) sheetFab.addEventListener("click", function () {
+      setSheet(!controls.classList.contains("sheet-open"));
+    });
+    if (sheetHandle) {
+      sheetHandle.addEventListener("click", function () { setSheet(false); });
+      sheetHandle.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSheet(false); }
+      });
+    }
+    if (sheetBackdrop) sheetBackdrop.addEventListener("click", function () { setSheet(false); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") setSheet(false); });
+    // Vic-2 D4：手機開抽屜後縮到桌面，類別會殘留（body.sheet-lock / #controls.sheet-open）
+    // 雖然實測未造成可見故障，但縮回手機時抽屜仍是開的 → 斷點切換時清一次
+    window.addEventListener("resize", function () {
+      if (window.innerWidth >= 980) setSheet(false);
+    });
+    // v11.1 WP5：右欄高度 = 視窗高 - header 實際高度（唔用固定值，免得導出區掉出首屏）
+    (function () {
+      var sideEl = $("side"), head = document.querySelector("header.top");
+      function syncSide() {
+        if (!sideEl) return;
+        if (window.innerWidth < 980) { sideEl.style.removeProperty("--side-max"); return; }
+        var top = head ? head.getBoundingClientRect().bottom : 96;
+        var max = Math.max(320, Math.round(window.innerHeight - top - 16));
+        sideEl.style.setProperty("--side-max", max + "px");
+      }
+      syncSide();
+      window.addEventListener("resize", syncSide);
+      if (window.ResizeObserver && head) { try { new ResizeObserver(syncSide).observe(head); } catch (e) {} }
+    })();
+    // FAB 可見性跟 controls 同步（避免逐個 call site 改）
+    if (sheetFab && controls && window.MutationObserver) {
+      new MutationObserver(function () {
+        sheetFab.classList.toggle("hidden", controls.classList.contains("hidden"));
+      }).observe(controls, { attributes: true, attributeFilter: ["class"] });
+    }
+
+    function setStatus(mode, text) {
+      statusEl.className = "status " + mode;
+      statusText.textContent = text;
+    }
+    function showError(msg) {
+      errBox.textContent = msg;
+      errBox.classList.add("on");
+    }
+    function clearError() { errBox.classList.remove("on"); errBox.textContent = ""; }
+
+    /* ============ 狀態 ============ */
+    var session = null;          // ONNX InferenceSession
+    var modelReady = false;
+    var origImg = null;          // HTMLImageElement（原圖）
+    var fullW = 0, fullH = 0;    // 原圖尺寸
+    var currentFileBase = "photo"; // v10.6: 原檔名（去副檔名），下載檔名用
+    var dlUrl = null;              // v10.6: 最近一次下載圖嘅 blob URL（下次先 revoke）
+    // 全尺寸畫布
+    var origFull = document.createElement("canvas");
+    var aiFull = null;           // AI 結果（全尺寸畫布）；AI 未跑／失敗時為 null
+    // 預覽尺寸（最長邊 <= 1280）畫布
+    var PV_MAX = 1280;
+    var origPv = document.createElement("canvas");
+    var aiPv = null;
+    var aiRawOut = null;         // v10.7: AI 原始輸出（512 級）快取，RAW 改曝光時用嚟重建 aiPv 顏色層
+    var aiPvSeg = null;          // v10.8: 未套自適應色調嘅合併圖——人物分割專用輸入（分割對強色調映射敏感）
+    var aiPvEv = null;           // v10.7: aiPv 對上一次按邊個 RAW 曝光值建立（null=未建立）
+    var pvW = 0, pvH = 0;
+    var lastBasePv = null;       // 最近一次「AI 混合後、微調前」嘅預覽 ImageData（俾水滴取樣用）
+    var wb = null;               // {r,g,b} 白平衡倍率，null = 未取樣
+    var sampling = false;
+    var comparePos = 0.5;        // 對比分隔線位置 0..1
+    var renderQueued = false;
+    /* ============ v10.4: 拖動快速預覽（細解像度） ============ */
+    var FAST_MAX = 640;                 // 拖動時預覽最長邊；放手後全解像度補算
+    var fastW = 0, fastH = 0, fastReady = false;
+    var queuedFast = false, queuedFull = false, fullTimer = null;
+    var fastOrig = document.createElement("canvas");
+    var fastScratch = document.createElement("canvas");
+    var fastResult = document.createElement("canvas");
+    var fastAi = null, fastAiSrc = undefined; // fastAi 跟 aiPv 同步（換咗先重整）
+    var photoSeq = 0;            // 每上傳一張相 +1，用嚟令皮膚快取失效
+
+    /* ============ v11.0 WP0: 漸進式開關 ============
+       newShell: 新佈局（WP5）；workerDevelop: 解碼/開發移入 worker（WP2）；tier: 記憶體分級（WP2/3）。
+       highlightProtect 只回退色調鏈（F-02）；其餘 WP1 修復（TIFF／EXIF／按圖隔離／尺寸預檢）
+       屬缺陷修復，不受 flag 控制。注意：即使 flag 關閉，lift 基準已由「增益後均值」改為
+       「原始均值」（差 ~4.6%），所以 flag-off 唔再與 v10.12 bit-exact，屬已知取捨。 */
+    var OPT = { newShell: false, workerDevelop: false, tier: false, highlightProtect: true };
+    try { window.__OPT = OPT; } catch (e) {}
+
+    /* v11.0 F-02: 高光保護 —— 唔做事後壓暗（Ray 審查：f(255)=234 會令白位變灰、
+       逐通道壓兩次令高光偏暖、57 級壓成 36 級 banding，且「死白率」變得不可證偽）。
+       改為由源頭唔把高光推爆：增益同提亮都按亮度淡出，白位保持 255。 */
+    function smoothstep(a, b, x) {
+      var t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    }
+    /* v11.0 F-02: 不做事後 tone-map。高光保護只靠「增益／提亮淡出」由源頭避免溢出，
+       白位保持 255；驗收改用 max(V)/p99/高光 distinct 色階數，不用死白率單獨把關。 */
+
+    /* ============ v11.0 F-05: 按圖隔離調整狀態 ============ */
+    var perImageState = new Map();
+    var currentKey = "";
+    var loadSeq = 0;         // v11.0 P2-8: 載入序，防兩張相 decode 次序顛倒時套錯狀態
+    var sourceExif = null;   // v11.0 F-04: 來源 EXIF（導出時寫回）
+    function sliderIds() {
+      var out = ["aiStrength", "temp", "tint", "bright", "whiten", "skinStrength", "smoothSkin"];
+      var nodes = document.querySelectorAll('#controls input[type="range"]');
+      for (var i = 0; i < nodes.length; i++) {
+        if (nodes[i].id && out.indexOf(nodes[i].id) < 0) out.push(nodes[i].id);
+      }
+      return out;
+    }
+    function sliderSuffix(id) {
+      return (["aiStrength", "whiten", "skinStrength", "smoothSkin"].indexOf(id) >= 0) ? "%" : "";
+    }
+    function syncValLabel(id) {
+      var el = $(id), val = $(id + "Val");
+      if (el && val) val.textContent = el.value + (el.getAttribute("data-suffix") || sliderSuffix(id));
+    }
+    function captureAdjust() {
+      var o = { _wb: wb ? { r: wb.r, g: wb.g, b: wb.b } : null };
+      var ids = sliderIds();
+      for (var i = 0; i < ids.length; i++) { var el = $(ids[i]); if (el) o[ids[i]] = el.value; }
+      return o;
+    }
+    function applyAdjust(o) {
+      if (!o) return;
+      var ids = sliderIds();
+      for (var i = 0; i < ids.length; i++) {
+        var el = $(ids[i]);
+        if (!el || o[ids[i]] == null) continue;
+        el.value = o[ids[i]]; syncValLabel(ids[i]);
+      }
+      wb = o._wb ? { r: o._wb.r, g: o._wb.g, b: o._wb.b } : null;
+      if (typeof updateWbUI === "function") updateWbUI();
+      requestRender();
+    }
+    function saveCurrentAdjust() {
+      if (currentKey) perImageState.set(currentKey, captureAdjust());
+    }
+    function proDefaults() {
+      var m = {};
+      try {
+        for (var g = 0; g < PRO_GROUPS.length; g++) {
+          var rows = PRO_GROUPS[g].rows || [];
+          for (var k = 0; k < rows.length; k++) if (rows[k].id) m[rows[k].id] = rows[k].def;
+        }
+      } catch (e) {}
+      return m;
+    }
+    // v11.0 WP2a: 「舊預設」勾選狀態要參與預設，否則 UI 講 +25、實際 0
+    function defaultBright() {
+      var el = document.getElementById("legacyBright");
+      return (el && el.checked) ? 25 : 0;
+    }
+    function resetAdjustDefaults() {
+      var d = { aiStrength: 100, temp: 0, tint: 0, bright: defaultBright(), whiten: 0, skinStrength: 70, smoothSkin: 0 };
+      var pd = proDefaults(); // v11.0 P2-4: 專業滑桿用回 PRO_GROUPS 的 def（p_sharpR=1 唔會被 clamp 成 0.5）
+      var ids = sliderIds();
+      for (var i = 0; i < ids.length; i++) {
+        var el = $(ids[i]);
+        if (!el) continue;
+        el.value = (d[ids[i]] != null) ? d[ids[i]] : (pd[ids[i]] != null ? pd[ids[i]] : "0");
+        syncValLabel(ids[i]);
+      }
+      wb = null;
+      if (typeof updateWbUI === "function") updateWbUI();
+      requestRender();
+    }
+
+    /* ============ v4: 皮膚選區狀態 ============ */
+    var skinOn = true;           // 皮膚選區開關
+    var skinAutoOff = false;     // 皮膚 <0.5% 時自動停用
+    var skinMaskView = false;    // v7: 皮膚 mask debug 顯示
+    var skinCache = null;        // {mask, mw, mh, k}，預覽解像度快取
+    var skinCacheKey = "";
+
+    /* ============ v10.5: 人物分割（PP-HumanSeg） ============
+       舊 YCbCr 死閾值喺水下相度全滅（實測：5 張原圖人身上檢出≈0，
+       mask 反而蓋住暖光天花/建築）。改用 PP-HumanSeg 做人物閘門，
+       閘門入面再用光/暗兩支揀皮膚（詳見 computeSkinAI）。 */
+    var segSession = null, segReady = false, segLoading = false;
+    var personProb = null;         // Float32Array（預覽尺寸）人物概率
+    var personCanvas = document.createElement("canvas");
+    var personSeq = -1;            // personProb 對應邊個 photoSeq
+    var personFromAi = false;      // 概率圖係咪由 AI 還原圖計（靚過原圖版）
+    var personBusy = false;
+
+    /* ============ v5: RAW / 專業面板狀態 ============ */
+    var rawMode = false, rawVia = null, rawNote = null;             // 而家呢張係咪 RAW 解出嚟
+    var rawStore = null;             // {u16:Uint16Array, max, w, h} 16-bit 解碼暫存（v11.1：唔再預轉 Float32）
+    var rawFullCanvas = null;        // RAW 開發後全解像 8-bit canvas（AI 輸入用）
+    var rawMeta = null;              // {camera, model...} 顯示用
+    var imgSrc = null;               // 上傳源：JPEG=origImg(Image)，RAW=null（用 rawFullCanvas）
+    var proBuilt = false;
+
+    /* ============ 滑桿 ============ */
+
+    var sliders = {
+      ai: $("aiStrength"), temp: $("temp"), tint: $("tint"),
+      bright: $("bright"), whiten: $("whiten")
+    };
+
+    /* ============ 模型載入 ============ */
+    function loadModel() {
+      if (typeof ort === "undefined") {
+        setStatus("error", "AI 程式庫載入失敗");
+        showError("載入唔到 ONNX Runtime 程式庫，請檢查網絡連線之後重新整理頁面。");
+        return;
+      }
+      try {
+        ort.env.wasm.numThreads = 1;
+        ort.env.wasm.wasmPaths = "./ort/";
+      } catch (e) { /* 環境設定失敗唔應該阻止載入 */ }
+      setStatus("busy", "下載 AI 模型…");
+      fetchModelParts()
+        .then(function (bytes) {
+          return ort.InferenceSession.create(bytes.buffer, { executionProviders: ["wasm"] });
+        })
+        .then(function (s) {
+          session = s;
+          modelReady = true;
+          setStatus("ready", "AI 模型已就緒");
+          if ((origImg || rawMode) && !aiFull) runAI();
+        })
+        .catch(function (err) {
+          setStatus("error", "AI 模型載入失敗");
+          showError("AI 模型載入失敗：" + (err && err.message ? err.message : err) + "。你仍然可以用手動微調（將 AI 強度設為 0%）。");
+        });
+    }
+
+    /* 分塊下載模型並拼合（GitHub Pages 靜態託管） */
+    function fetchModelParts() {
+      var jobs = [];
+      for (var i = 0; i < MODEL_PARTS; i++) {
+        var name = "model.part" + (i < 10 ? "0" + i : "" + i);
+        jobs.push(fetch(name).then(function (r) {
+          if (!r.ok) throw new Error("下載 " + name + " 失敗（HTTP " + r.status + "）");
+          return r.text();
+        }));
+      }
+      return Promise.all(jobs).then(function (texts) {
+        return b64ToBytes(texts.join("").replace(/\s+/g, ""));
+      });
+    }
+
+    /* ============ v10.5: 人物分割模型（PP-HumanSeg FP32，分塊 seg.partXX） ============ */
+    var SEG_PARTS = 83;
+
+    function fetchSegParts() {
+      var jobs = [];
+      for (var i = 0; i < SEG_PARTS; i++) {
+        var name = "seg.part" + (i < 10 ? "0" + i : "" + i);
+        jobs.push(fetch(name).then(function (r) {
+          if (!r.ok) throw new Error("下載 " + name + " 失敗（HTTP " + r.status + "）");
+          return r.text();
+        }));
+      }
+      return Promise.all(jobs).then(function (texts) {
+        return b64ToBytes(texts.join("").replace(/\s+/g, ""));
+      });
+    }
+
+    // 背景載入，唔阻塞主還原；失敗就靜默用返舊 YCbCr 檢測（segFailed 後唔再重試）
+    var segFailed = false;
+    function loadSegModel() {
+      if (segLoading || segReady || segFailed || typeof ort === "undefined") return;
+      segLoading = true;
+      fetchSegParts()
+        .then(function (bytes) {
+          return ort.InferenceSession.create(bytes.buffer, { executionProviders: ["wasm"] });
+        })
+        .then(function (s) {
+          segSession = s; segReady = true; segLoading = false;
+          ensurePerson(false);
+        })
+        .catch(function () { segLoading = false; segFailed = true; });
+    }
+
+    // 跑一次人物分割（每張相最多兩次：原圖版 → AI 版），結果存 personProb（預覽尺寸）
+    function ensurePerson(wantAi) {
+      if (!segReady) { loadSegModel(); return; }
+      if (personBusy || pvW < 8 || pvH < 8) return;
+      var src = aiPv ? (aiPvSeg || aiPv) : origPv;
+      if (!src) return;
+      var fromAi = (src === aiPv || (aiPvSeg !== null && src === aiPvSeg));
+      if (personProb && personSeq === photoSeq) {
+        if (personFromAi || !fromAi) return; // 已有同等或更好版本
+      }
+      personBusy = true;
+      var SW = 192, SH = 192, n = SW * SH, i;
+      var tc = document.createElement("canvas");
+      tc.width = SW; tc.height = SH;
+      var tctx = tc.getContext("2d", { willReadFrequently: true });
+      tctx.drawImage(src, 0, 0, SW, SH);
+      var px = tctx.getImageData(0, 0, SW, SH).data;
+      var input = new Float32Array(3 * n);
+      for (i = 0; i < n; i++) {
+        input[i] = px[i * 4] / 127.5 - 1;
+        input[n + i] = px[i * 4 + 1] / 127.5 - 1;
+        input[2 * n + i] = px[i * 4 + 2] / 127.5 - 1;
+      }
+      var feeds = {};
+      feeds[segSession.inputNames[0]] = new ort.Tensor("float32", input, [1, 3, SH, SW]);
+      var seqAtStart = photoSeq;
+      segSession.run(feeds).then(function (results) {
+        personBusy = false;
+        if (seqAtStart !== photoSeq) return; // 期間換咗相，丟棄
+        try {
+          var od = results[segSession.outputNames[0]].data; // [1,2,192,192]，ch1=人物（已 softmax）
+          var img = new ImageData(SW, SH), d8 = img.data, j, v;
+          for (j = 0; j < n; j++) {
+            v = od[n + j];
+            v = v < 0 ? 0 : (v > 1 ? 1 : v);
+            var g8 = Math.round(v * 255);
+            d8[j * 4] = g8; d8[j * 4 + 1] = g8; d8[j * 4 + 2] = g8; d8[j * 4 + 3] = 255;
+          }
+          var small = document.createElement("canvas");
+          small.width = SW; small.height = SH;
+          small.getContext("2d").putImageData(img, 0, 0);
+          personCanvas.width = pvW; personCanvas.height = pvH;
+          var pctx = personCanvas.getContext("2d", { willReadFrequently: true });
+          pctx.imageSmoothingEnabled = true; pctx.imageSmoothingQuality = "high";
+          pctx.drawImage(small, 0, 0, pvW, pvH);
+          var pd = pctx.getImageData(0, 0, pvW, pvH).data;
+          var prob = new Float32Array(pvW * pvH);
+          for (var k2 = 0; k2 < prob.length; k2++) prob[k2] = pd[k2 * 4] / 255;
+          personProb = prob; personSeq = photoSeq; personFromAi = fromAi;
+          skinCache = null; skinCacheKey = "";
+          // 原圖版檢測可能喺未還原圖上誤觸自動停用；AI 版人物圖先係準嘅，到咗要翻生
+          if (fromAi && skinAutoOff) { skinAutoOff = false; updateSkinUI(); }
+          requestRender();
+        } catch (e) { /* 處理失敗：保留舊檢測 */ }
+      }).catch(function () { personBusy = false; });
+    }
+
+    // 攞 (w,h) 尺寸嘅人物概率（預覽尺寸直接用，其餘縮放取樣）
+    var _personScratch = document.createElement("canvas");
+    function getPersonAt(w, h) {
+      if (!personProb || personSeq !== photoSeq) return null;
+      if (w === pvW && h === pvH) return personProb;
+      _personScratch.width = w; _personScratch.height = h;
+      var ctx = _personScratch.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(personCanvas, 0, 0, w, h);
+      var d = ctx.getImageData(0, 0, w, h).data;
+      var out = new Float32Array(w * h);
+      for (var i = 0; i < out.length; i++) out[i] = d[i * 4] / 255;
+      return out;
+    }
+
+    /* ============ 上傳 ============ */
+    // v11.0: 導入範圍收窄為 ARW（Sony RAW）與 JPEG。TIFF／PNG／WebP／其他 RAW 一律擋。
+    function isAllowedImport(name, mime) {
+      var n = (name || "").toLowerCase();
+      if (/\.(jpe?g)$/i.test(n)) return "jpeg";
+      if (/\.arw$/i.test(n)) return "arw";
+      // 冇副檔名（貼上剪貼簿）時靠 MIME 判
+      if (!/\.[a-z0-9]{2,5}$/i.test(n) && mime === "image/jpeg") return "jpeg";
+      return null;
+    }
+    var IMPORT_REJECT = "只支援 ARW（Sony RAW）同 JPEG。TIFF、PNG、WebP 同其他 RAW 格式已經停用，請先轉做 JPEG 再上載。";
+    function handleFile(file) {
+      if (!file) return;
+      var kind = isAllowedImport(file.name, file.type);
+      if (!kind) {
+        clearError();
+        showError(IMPORT_REJECT);
+        setStatus("error", "格式唔支援");
+        return;
+      }
+      saveCurrentAdjust(); // v11.0 F-05: 換圖前先記低當前圖嘅調整
+      dlCacheDrop(); // v10.9: 換相即丟舊緩存
+      // v11.0: 上一張嘅大畫布要立即釋放，否則新圖解碼時要同未回收記憶體爭（見 releaseHeavyBuffers）
+      releaseHeavyBuffers();
+      // Ray-2 P2：載入期間收起控件，避免「上一張的狀態 + 已清零的 origFull」→ 一按導出得全黑圖
+      try {
+        controls.classList.add("hidden"); actions.classList.add("hidden");
+        $("downloadBtn").disabled = true;   // Ray-2 D1 第 3 層：唔好留低可按的導出鈕
+      } catch (eHP) {}
+      var name = file.name || "";
+      currentKey = name + "|" + (file.size | 0) + "|" + (file.lastModified | 0); // v11.0 F-05: 按圖隔離
+      file.__seq = ++loadSeq; // v11.0 P2-8
+      sourceExif = null;   // v11.0 F-04: 每個新檔重新取 EXIF
+      if (kind !== "arw") {
+        var exifKey = currentKey; // v11.0 P2-2: 只接受同一檔案的 EXIF（防 A 的 EXIF 寫入 B）
+        try {
+          // 只需 APP1，讀前 64KB 就夠（避免導入瞬間多一次 10–60MB 峰值）
+          file.slice(0, 65536).arrayBuffer().then(function (b) {
+            if (currentKey === exifKey) sourceExif = exifParseBytes(new Uint8Array(b));
+          }).catch(function () {});
+        } catch (e) {}
+      }
+      // v10.6: 記低原檔名做下載檔名（去副檔名＋清洗唔合法字元）
+      currentFileBase = (name.replace(/\.[^.]*$/, "").replace(/[\\/:*?"<>|]/g, "_").trim()) || "photo";
+      if (kind === "arw") { decodeRAW(file); return; }   // 相機 RAW（只限 ARW）
+      if (file.type && file.type.indexOf("image/") !== 0) {
+        showError("呢個檔案唔係相片，請揀返一張 ARW 或者 JPEG。");
+        return;
+      }
+      // v11.1 P2-3（Ray-2 訂正）：JPEG 完整性檢查——缺少 EOI（FF D9）即代表檔案被截斷。
+      // 實測 30%/50% 截斷會令預覽全黑、70%+ 截斷會「預覽正常但導出近乎全黑（mean 8.3 vs 預覽 124）」，
+      // 兩者 onload 都成功、畫面都顯示，用戶唔會知道出咗事。
+      (function () {
+        var seq = file.__seq;
+        var go = function () { if (file.__seq === loadSeq) loadJpeg(file); };
+        try {
+          // 語義（Vic-2 B2/E/1KB/1.5KB 矩陣實測定稿）：尾段 **8KB 內任何位置存在** FF D9 即放行。
+          // 為甚麼是 8KB：64B 會誤拒 200B trailer、1KB 會誤拒 1,024B trailer（差 2B）、
+          // 4KB 會誤拒 8KB 級；而讀 8KB 與讀 64B 成本相同（一次小讀），一次過消滅整類誤拒。
+          //   ✗ 只比對尾 2 bytes → 會誤拒「EOI 後有 padding」的正常相片（尾 00 00）
+          //   ✗ 要求最後一次出現在末尾 → 會誤拒 trailer 含 FF D9 的正常相片
+          // 技術依據：JPEG 熵編碼段內 FF 必須 byte-stuff 成 FF 00，故 FF D9 不可能合法出現在 scan → 假接受機率≈0。
+          file.slice(Math.max(0, file.size - 8192)).arrayBuffer().then(function (bb) {
+            if (seq !== file.__seq || file.__seq !== loadSeq) return;
+            var u = new Uint8Array(bb), found = false, k;
+            for (k = 0; k + 1 < u.length; k++) {
+              if (u[k] === 0xFF && u[k + 1] === 0xD9) { found = true; break; }
+            }
+            if (found) { go(); return; }
+            failImport("呢個 JPEG 唔完整（尾段搵唔到結束標記 FF D9），通常係下載中斷或者傳輸被截斷。請重新下載原檔，或者轉存一次再上載。");
+          }).catch(go);   // 讀唔到就唔好誤殺，照常載入
+        } catch (e) { go(); }
+      })();
+      return;
+    }
+
+    // 載入失敗的統一收尾（Ray-2 D1：唔可以留低「上一張狀態 + 已清零 origFull」）
+    function failImport(msg) {
+      origImg = null; imgSrc = null; fullW = 0; fullH = 0;
+      try { releaseHeavyBuffers(); } catch (eRB) {}   // origFull 等大畫布即時回收，唔等下次導入
+      try {
+        dropzone.classList.remove("hidden");
+        stage.classList.add("hidden");
+        controls.classList.add("hidden"); actions.classList.add("hidden");
+        $("downloadBtn").disabled = true;
+        var dt = $("dlText"); if (dt) dt.textContent = "";          // 唔可以殘留上一次「✅ 完成」
+        var dr = $("dlResult"); if (dr) dr.classList.add("hidden");
+      } catch (e0) {}
+      setStatus("error", "相片載入失敗");
+      showError(msg);
+    }
+
+    // v11.1 P2-3：解碼失敗的內容判據——用 **alpha**，唔用亮度。
+    // 亮度判據（max<4）會把「鏡頭蓋／全黑場景」的正常相片當成壞檔（Vic-2 C 案：真全黑 JPEG
+    // 與截斷檔的像素統計一模一樣）。而 alpha 乾淨分開：截斷 → 全透明；合法 JPEG 冇 alpha 通道 → 全不透明。
+    // 只在 origPv 上檢查（resultCanvas 係合成後重畫，兩者 alpha 都係 255）。
+    function previewIsTransparent() {
+      try {
+        if (!origPv || !origPv.width) return false;   // 判斷唔到 → 放行（與 EOI 的 catch 同語義）
+        var g = origPv.getContext("2d");
+        var strips = 8, zero = 0, n = 0, i, y, d;
+        for (var k = 0; k < strips; k++) {
+          y = Math.min(origPv.height - 1, Math.floor((k + 0.5) * origPv.height / strips));
+          d = g.getImageData(0, y, origPv.width, 1).data;
+          for (i = 3; i < d.length; i += 4) { if (d[i] === 0) zero++; n++; }
+        }
+        return n > 0 && (zero / n) > 0.99;
+      } catch (e) { return false; }
+    }
+
+    function loadJpeg(file) {
+      clearError();
+      // v5: 切返普通相，重置 RAW 狀態
+      rawMode = false; rawStore = null; rawMeta = null; rawFullCanvas = null;
+      updateRawBadge();
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        if (file.__seq !== loadSeq) return; // v11.0 P2-8: 已被更新的上傳取代
+        try {
+          var w0 = img.naturalWidth, h0 = img.naturalHeight;
+          if (!w0 || !h0) throw new Error("圖片尺寸無效");
+          // v11.0 P0-1: 與既有 DL_MAX_UNCAPPED 同一套裝置判斷——手機（含 Android Chrome）一律
+          // 16.7MP；只有桌面 Chromium/Gecko 放行，並按 deviceMemory 收在 32–64MP，
+          // 唔再賭 268MP（=1.07GB canvas）。
+          var MAX_AREA = DEV_TIER.decodeMP * 1e6; // v11.0 WP2b: 由裝置分級提供
+          if (w0 * h0 > MAX_AREA) {
+            var sc = Math.sqrt(MAX_AREA / (w0 * h0));
+            var cw = Math.max(1, Math.floor(w0 * sc)), ch = Math.max(1, Math.floor(h0 * sc));
+            var cc = document.createElement("canvas");
+            cc.width = cw; cc.height = ch;
+            var cx = cc.getContext("2d");
+            cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = "high";
+            cx.drawImage(img, 0, 0, cw, ch);
+            origImg = cc; imgSrc = cc; fullW = cw; fullH = ch;
+            setStatus("ok", "相片過大（" + w0 + "×" + h0 + "），已縮至 " + cw + "×" + ch + " 處理");
+          } else {
+            origImg = img;
+            imgSrc = img;
+            fullW = w0; fullH = h0;
+          }
+          buildCanvases();
+          // 必須喺 afterImageReady 之前：否則 AI 照跑、狀態變成「AI 還原完成」，會再次把失敗掩蓋成成功
+          if (previewIsTransparent()) {
+            failImport("呢張 JPEG 解碼唔出任何像素（檔案可能中段損壞）。請重新下載原檔再試。");
+            return;
+          }
+          afterImageReady("JPG");
+        } catch (e) {
+          // v11.0 P0-1/P2-9: 失敗要回滾半成品狀態（否則守衛照樣通過 → 黑畫面無提示）
+          failImport("相片載入失敗：" + (e && e.message ? e.message : e) + "。可能係尺寸過大或者檔案損壞。");
+        }
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        if (file.__seq !== loadSeq) return;         // 已被更新的上傳取代
+        failImport("解碼唔到呢張 JPEG（檔案可能損壞）。試下另一張，或者轉存一次再上載。");
+      };
+      img.src = url;
+    }
+
+    function buildCanvases() {
+      origFull.width = fullW; origFull.height = fullH;
+      origFull.getContext("2d").drawImage(imgSrc, 0, 0);
+      var scale = Math.min(1, PV_MAX / Math.max(fullW, fullH));
+      pvW = Math.max(1, Math.round(fullW * scale));
+      pvH = Math.max(1, Math.round(fullH * scale));
+      origPv.width = pvW; origPv.height = pvH;
+      origPv.getContext("2d").drawImage(imgSrc, 0, 0, pvW, pvH);
+      resultCanvas.width = pvW; resultCanvas.height = pvH;
+      origCanvas.width = pvW; origCanvas.height = pvH;
+      origCanvas.getContext("2d").drawImage(origPv, 0, 0);
+      buildFastCanvases();
+    }
+
+    // v10.4: 按預覽尺寸計細解像度 + 整 fastOrig（JPG/TIFF 路用；RAW 路 renderFast 會逐 frame 重新開發）
+    function buildFastCanvases() {
+      var s = Math.min(1, FAST_MAX / Math.max(pvW, pvH));
+      if (s >= 1) { fastReady = false; fastW = pvW; fastH = pvH; return; }
+      fastW = Math.max(1, Math.round(pvW * s));
+      fastH = Math.max(1, Math.round(pvH * s));
+      fastAiSrc = undefined; fastAi = null;
+      if (!rawMode) {
+        fastOrig.width = fastW; fastOrig.height = fastH;
+        var fx = fastOrig.getContext("2d");
+        fx.imageSmoothingEnabled = true; fx.imageSmoothingQuality = "high";
+        fx.drawImage(origPv, 0, 0, fastW, fastH);
+      }
+      fastReady = true;
+    }
+
+    /* ============ AI 推理 ============ */
+    /* v10.3: AI 重新還原 — 永遠以「原圖」做輸入由頭跑一次（冪等，唔疊加）。
+       v7 舊版會攞已還原嘅 resultCanvas 覆寫 origPv/origFull 再跑 AI，
+       撳幾次疊幾次，而且連對比拉桿嘅「原圖」都俾佢洗埋。已改晒。 */
+    function aiReoptimize() {
+      if (!session) { showError("AI 模型未載入，唔可以重新還原。"); return; }
+      if (!origImg && !rawMode) { showError("未有相片。"); return; }
+      // 只清 AI 快取；原圖數據（imgSrc / rawFullCanvas / origPv / origFull）一律唔郁。
+      // doRunAI 本身就係攞 imgSrc（JPG 原圖）／rawFullCanvas（RAW 解碼原圖）做輸入，
+      // 所以撳幾多次，輸入都係同一張原圖，結果同第一次一樣。
+      aiPv = null; aiFull = null; aiRawOut = null; aiPvEv = null; aiPvSeg = null; skinCache = null; skinCacheKey = "";
+      photoSeq++;
+      setStatus("busy", "AI 重新還原緊（由原圖）…");
+      runAI();
+    }
+    /* v7: AI 自動微調 — 分析相片統計，自動設定一組參數 */
+    function aiAutoTune() {
+      var base = lastBasePv || (origPv ? origPv.getContext("2d").getImageData(0,0,pvW,pvH) : null);
+      if (!base) { showError("未有相片。"); return; }
+      var d = base.data, n = pvW * pvH, i;
+      var sR=0, sG=0, sB=0, sY=0;
+      for (i = 0; i < n; i++) {
+        sR += d[i*4]; sG += d[i*4+1]; sB += d[i*4+2];
+      }
+      sR/=n; sG/=n; sB/=n;
+      var rg = sR/Math.max(sG,1), bg = sB/Math.max(sG,1);
+      var bright = (0.299*sR+0.587*sG+0.114*sB)/255;
+      // 目標：R/G→0.85, B/G→1.05, 亮度→0.62
+      var tempV = Math.round(Math.max(-100, Math.min(100, (0.85-rg)*120)));
+      var brightV = Math.round(Math.max(-50, Math.min(50, (0.62-bright)*100)));
+      var satV = rg < 0.5 ? 15 : 0; // 好藍就加少少飽和
+      setSlider("temp", tempV);
+      setSlider("bright", brightV);
+      setSlider("p_saturation", satV); // v10.7：舊版寫錯 id（"saturation" 唔存在），飽和度永遠 set 唔到
+      setSlider("aiStrength", 100);
+      requestRender();
+      setStatus("ok", "AI 自動微調完成（色溫 "+tempV+"、亮度 "+brightV+"）");
+    }
+    function setSlider(id, v) {
+      var el = $(id), val = $(id+"Val");
+      if (!el) return;
+      el.value = v;
+      if (val) val.textContent = (el.getAttribute("data-suffix")||"") ? v+(el.getAttribute("data-suffix")) : v;
+      el.dispatchEvent(new Event("input", {bubbles:true}));
+    }
+    function runAI() {
+      if (!session || (!origImg && !rawMode)) return;
+      setStatus("busy", "AI 還原緊…");
+      // 等一 frame 先，等狀態文字畫出嚟
+      requestAnimationFrame(function () { setTimeout(doRunAI, 20); });
+    }
+
+    /* ============ v2: chroma/luma 分離 + 自適應暖色 ============ */
+    // AI 在 512px 跑，放大會糊。改為：AI 只提供顏色（CbCr），原圖提供亮度細節（Y）。
+    // v3: CbCr 用原圖 Y 做引導嘅邊緣保持平滑（防顏色化開 bleed 到皮膚）。
+    // 再做自適應暖色：將 AI 顏色嘅 R/G 拉向 0.85、B/G 拉向 1.05。
+    function buildChromaAiPv(outCanvas, w, h, lumaCanvas) {
+      // 1. AI 輸出放大到目標尺寸（顏色源）
+      var aiScaled = document.createElement("canvas");
+      aiScaled.width = w; aiScaled.height = h;
+      var actx = aiScaled.getContext("2d", { willReadFrequently: true });
+      actx.imageSmoothingEnabled = true; actx.imageSmoothingQuality = "high";
+      actx.drawImage(outCanvas, 0, 0, w, h);
+      var aiD = actx.getImageData(0, 0, w, h).data;
+      // 2. 亮度源（預設 origPv；v10.7 下載 RAW 時傳入曝光開發後嘅底圖，尺寸須同 w×h 一致）
+      var origD = (lumaCanvas || origPv).getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+      var n = w * h;
+      var Y = new Float32Array(n), cbR = new Float32Array(n), crR = new Float32Array(n);
+      var i, r1, g1, b1, r2, g2, b2;
+      for (i = 0; i < n; i++) {
+        r1 = origD[i*4]/255; g1 = origD[i*4+1]/255; b1 = origD[i*4+2]/255;
+        r2 = aiD[i*4]/255; g2 = aiD[i*4+1]/255; b2 = aiD[i*4+2]/255;
+        Y[i] = 0.299*r1 + 0.587*g1 + 0.114*b1;
+        cbR[i] = -0.168736*r2 - 0.331264*g2 + 0.5*b2 + 0.5;
+        crR[i] = 0.5*r2 - 0.418688*g2 - 0.081312*b2 + 0.5;
+      }
+      // 3. Y 引導嘅邊緣保持平滑（5×5，防 bleed）
+      var gr = 2, sigma = 0.08, s2 = 2*sigma*sigma;
+      var cbS = new Float32Array(n), crS = new Float32Array(n), ws = new Float32Array(n);
+      var dx, dy, x, y, xx, yy, idx, o, dY, wt;
+      for (dy = -gr; dy <= gr; dy++) {
+        for (dx = -gr; dx <= gr; dx++) {
+          for (y = 0; y < h; y++) {
+            yy = y + dy; if (yy < 0) yy = 0; if (yy >= h) yy = h - 1;
+            for (x = 0; x < w; x++) {
+              xx = x + dx; if (xx < 0) xx = 0; if (xx >= w) xx = w - 1;
+              idx = yy*w+xx; o = y*w+x;
+              dY = Y[idx] - Y[o];
+              wt = Math.exp(-(dY*dY)/s2);
+              cbS[o] += cbR[idx]*wt; crS[o] += crR[idx]*wt; ws[o] += wt;
+            }
+          }
+        }
+      }
+      for (i = 0; i < n; i++) { cbS[i] /= ws[i]; crS[i] /= ws[i]; }
+      // 4. 合併：Y ← 原圖，CbCr ← 平滑後 AI；逐像素轉回 RGB
+      var out = new ImageData(w, h);
+      var px = out.data;
+      var sumR = 0, sumG = 0, sumB = 0;
+      var cb, cr, rr, gg, bb;
+      for (i = 0; i < n; i++) {
+        cb = cbS[i]; cr = crS[i];
+        rr = Y[i] + 1.402*(cr-0.5);
+        gg = Y[i] - 0.344136*(cb-0.5) - 0.714136*(cr-0.5);
+        bb = Y[i] + 1.772*(cb-0.5);
+        rr = Math.min(1, Math.max(0, rr)); gg = Math.min(1, Math.max(0, gg)); bb = Math.min(1, Math.max(0, bb));
+        px[i*4] = Math.round(rr*255); px[i*4+1] = Math.round(gg*255); px[i*4+2] = Math.round(bb*255); px[i*4+3] = 255;
+        sumR += rr; sumG += gg; sumB += bb;
+      }
+      // v10.8: 套色調之前影低合併圖快照，俾人物分割用。實測：套咗新色調嘅圖餵分割模型，
+      // sailor 相人物信心峰值 0.71→0.35、過門檻像素 2278→0，皮膚檢測全滅。
+      var preGradePx = lumaCanvas ? null : new Uint8ClampedArray(px);
+      // 5. v10.8 自適應色調：雙向拉向用戶成品風格錨點 R/G→0.82、B/G→1.12。
+      // 舊版只准單向加暖（rGain≥1、bGain≤1）＋鉗制太窄（rGain≤1.6）：
+      // 強藍相衝唔上去（實測成品 R/G 得 0.57，錨點 0.79）、偏暖相又拉唔返落嚟、
+      // B/G 被釘死 1.05（錨點 1.14）。而家雙向＋放寬鉗制，增益後順手統計亮度。
+      var rg = sumR / Math.max(sumG, 1e-6), bg = sumB / Math.max(sumG, 1e-6);
+      var rGain = Math.min(2.4, Math.max(0.75, 0.76 / rg));
+      var bGain = Math.min(1.35, Math.max(0.55, 1.12 / bg));
+      // v11.0 r3: lift 基準改回「增益後均值」（v10.12 語義）——r2 用原始均值會令 lift 偏大、
+      // 中高調更易頂滿（實測 clip_any 18.28% vs 基線 12.28%）。用解析式算，保持單遍。
+      var avgR = sumR / Math.max(n, 1), avgG = sumG / Math.max(n, 1), avgB = sumB / Math.max(n, 1);
+      var meanY2 = (0.299 * avgR * rGain + 0.587 * avgG + 0.114 * avgB * bGain) * 255;
+      var lift = (meanY2 > 0 && meanY2 < 115) ? Math.min(1.5, 115 / meanY2) : 1;
+      if (lift < 1.01) lift = 1;
+      var doGain = (Math.abs(rGain - 1) > 0.001 || Math.abs(bGain - 1) > 0.001 || lift > 1.001);
+      if (doGain) {
+        for (i = 0; i < px.length; i += 4) {
+          var r0 = px[i] / 255, g0 = px[i + 1] / 255, b0 = px[i + 2] / 255, rg2, bg2, lf;
+          if (OPT.highlightProtect) {
+            // 高光加權（Ray 校準：窗口提前、lift 保持 1.5 → 提亮回 100%、死白僅 1.8%）
+            var wG = 1 - smoothstep(0.55, 0.90, Math.max(r0, b0));
+            var y0 = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+            var wL = 1 - smoothstep(0.50, 0.85, y0);
+            // 高光加權（Ray 校準）：只淡出「放大」方向；「壓低」方向（bGain<1 去藍）
+            // 必須全段生效，否則中調去藍、高光留藍會造成色溫斷層（v11.0 r3 實測）
+            rg2 = rGain >= 1 ? 1 + (rGain - 1) * wG : rGain;
+            bg2 = bGain >= 1 ? 1 + (bGain - 1) * wG : bGain;
+            lf = 1 + (lift - 1) * wL;
+          } else {
+            rg2 = rGain; bg2 = bGain; lf = lift;
+          }
+          px[i] = Math.min(255, Math.round(r0 * rg2 * lf * 255));
+          px[i + 1] = Math.min(255, Math.round(g0 * lf * 255));
+          px[i + 2] = Math.min(255, Math.round(b0 * bg2 * lf * 255));
+        }
+      }
+      var merged = document.createElement("canvas");
+      merged.width = w; merged.height = h;
+      merged.getContext("2d").putImageData(out, 0, 0);
+      if (lumaCanvas) return merged; // v10.7: 俾下載路徑用，唔郁預覽 aiPv
+      aiPv = merged;
+      if (preGradePx) {
+        aiPvSeg = document.createElement("canvas");
+        aiPvSeg.width = w; aiPvSeg.height = h;
+        aiPvSeg.getContext("2d").putImageData(new ImageData(preGradePx, w, h), 0, 0);
+      }
+    }
+
+    function doRunAI() {
+      var seq0 = photoSeq; // v11.0 P1-3: 記低本次推理屬於邊張相
+      try {
+        var MAXE = 512;
+        var scale = Math.min(1, MAXE / Math.max(fullW, fullH));
+        var w = Math.max(8, Math.round(fullW * scale / 8) * 8);
+        var h = Math.max(8, Math.round(fullH * scale / 8) * 8);
+        var small = document.createElement("canvas");
+        small.width = w; small.height = h;
+        var sctx = small.getContext("2d", { willReadFrequently: true });
+        sctx.drawImage((rawMode && rawFullCanvas) ? rawFullCanvas : imgSrc, 0, 0, w, h);
+        var data = sctx.getImageData(0, 0, w, h).data;
+        var n = w * h;
+        var input = new Float32Array(3 * n);
+        for (var i = 0; i < n; i++) {
+          input[i] = data[i * 4] / 255;
+          input[n + i] = data[i * 4 + 1] / 255;
+          input[2 * n + i] = data[i * 4 + 2] / 255;
+        }
+        var tensor = new ort.Tensor("float32", input, [1, 3, h, w]);
+        session.run({ input: tensor }).then(function (results) {
+          if (seq0 !== photoSeq) return; // v11.0 P1-3: 舊相嘅推理結果唔可以覆蓋新相
+          try {
+            var out = results.output || results[Object.keys(results)[0]];
+            var od = out.data, dims = out.dims;
+            var oh = dims[2], ow = dims[3], on = ow * oh;
+            var outImg = new ImageData(ow, oh);
+            var px = outImg.data;
+            for (var j = 0; j < on; j++) {
+              px[j * 4] = Math.round(Math.min(1, Math.max(0, od[j])) * 255);
+              px[j * 4 + 1] = Math.round(Math.min(1, Math.max(0, od[on + j])) * 255);
+              px[j * 4 + 2] = Math.round(Math.min(1, Math.max(0, od[2 * on + j])) * 255);
+              px[j * 4 + 3] = 255;
+            }
+            var outCanvas = document.createElement("canvas");
+            outCanvas.width = ow; outCanvas.height = oh;
+            outCanvas.getContext("2d").putImageData(outImg, 0, 0);
+            aiRawOut = outCanvas; // v10.7: 快取原始輸出，RAW 改曝光時重建顏色層用（唔使重跑推理）
+            aiFull = document.createElement("canvas");
+            aiFull.width = fullW; aiFull.height = fullH;
+            var afctx = aiFull.getContext("2d");
+            afctx.imageSmoothingEnabled = true; afctx.imageSmoothingQuality = "high";
+            afctx.drawImage(outCanvas, 0, 0, fullW, fullH);
+            aiPv = document.createElement("canvas");
+            aiPv.width = pvW; aiPv.height = pvH;
+            // v2: chroma/luma 分離 — AI 提供顏色，原圖提供細節（解決放大模糊）
+            // + 自適應暖色 — 拉向 R/G=0.85, B/G=1.05（解決 AI 偏藍偏冷）
+            buildChromaAiPv(outCanvas, pvW, pvH);
+            aiPvEv = getParams().exposure; // v10.7: 記低呢層顏色按邊個 RAW 曝光值嘅亮度建立
+            ensurePerson(true); // v10.5: 用還原圖重計人物概率（靚過原圖版）
+            setStatus("ready", "AI 還原完成");
+            requestRender();
+          } catch (e2) {
+            setStatus("error", "AI 輸出處理失敗");
+            showError("AI 推理輸出處理出錯：" + (e2 && e2.message ? e2.message : e2));
+          }
+        }).catch(function (err) {
+          setStatus("error", "AI 推理失敗");
+          showError("AI 推理出錯：" + (err && err.message ? err.message : err) + "。可以將 AI 強度設為 0%，淨用手動微調。");
+        });
+      } catch (e) {
+        setStatus("error", "AI 推理失敗");
+        showError("AI 推理出錯：" + (e && e.message ? e.message : e) + "。可以將 AI 強度設為 0%，淨用手動微調。");
+      }
+    }
+
+    /* ============ 處理管線 ============ */
+    function getParams() {
+      function pv(id){ var e=$(id); return e?parseFloat(e.value):0; }
+      var _portraitUnlocked = !(window.__UW_NATIVE__ && typeof window.__UW_NATIVE__.isPortraitUnlocked === "function") || window.__UW_NATIVE__.isPortraitUnlocked();
+      return {
+        aiK: parseInt(sliders.ai.value, 10) / 100,
+        temp: parseInt(sliders.temp.value, 10) / 100,
+        tint: parseInt(sliders.tint.value, 10) / 100,
+        bright: parseInt(sliders.bright.value, 10) / 100,
+        whiten: _portraitUnlocked ? (parseInt(sliders.whiten.value, 10) / 100) : 0,
+        smoothSkin: _portraitUnlocked ? (parseInt(($("smoothSkin")||{value:0}).value, 10) / 100) : 0,
+        rawMode: rawMode,
+        // v5 基本
+        exposure: pv('p_exposure'), contrast: pv('p_contrast'),
+        highlights: pv('p_highlights'), shadows: pv('p_shadows'),
+        whites: pv('p_whites'), blacks: pv('p_blacks'),
+        // v5 顏色
+        vibrance: pv('p_vibrance'), saturation: pv('p_saturation'),
+        hsl_r_h: pv('hsl_r_h'), hsl_r_s: pv('hsl_r_s'), hsl_r_l: pv('hsl_r_l'),
+        hsl_g_h: pv('hsl_g_h'), hsl_g_s: pv('hsl_g_s'), hsl_g_l: pv('hsl_g_l'),
+        hsl_c_h: pv('hsl_c_h'), hsl_c_s: pv('hsl_c_s'), hsl_c_l: pv('hsl_c_l'),
+        hsl_p_h: pv('hsl_p_h'), hsl_p_s: pv('hsl_p_s'), hsl_p_l: pv('hsl_p_l'),
+        hsl_m_h: pv('hsl_m_h'), hsl_m_s: pv('hsl_m_s'), hsl_m_l: pv('hsl_m_l'),
+        hsl_o_h: pv('hsl_o_h'), hsl_o_s: pv('hsl_o_s'), hsl_o_l: pv('hsl_o_l'),
+        hsl_y_h: pv('hsl_y_h'), hsl_y_s: pv('hsl_y_s'), hsl_y_l: pv('hsl_y_l'),
+        hsl_b_h: pv('hsl_b_h'), hsl_b_s: pv('hsl_b_s'), hsl_b_l: pv('hsl_b_l'),
+        // v5 細節
+        texture: pv('p_texture'), clarity: pv('p_clarity'),
+        sharpness: pv('p_sharp'), sharpRadius: pv('p_sharpR'),
+        dnLum: pv('p_dnLum'), dnCol: pv('p_dnCol'),
+        // v5 效果
+        vignette: pv('p_vignette'), grain: pv('p_grain')
+      };
+    }
+
+    // 將 orig 畫布同 ai 畫布按 aiK 混合，攞 ImageData
+    function blendData(origC, aiC, w, h, k, ctx) {
+      ctx.globalAlpha = 1;
+      ctx.drawImage(origC, 0, 0, w, h);
+      if (aiC && k > 0) {
+        ctx.globalAlpha = k;
+        ctx.drawImage(aiC, 0, 0, w, h);
+        ctx.globalAlpha = 1;
+      }
+      return ctx.getImageData(0, 0, w, h);
+    }
+
+    // 簡單可分離 box blur（半徑 2），回傳新嘅 Uint8ClampedArray
+    function boxBlur(src, w, h) {
+      var r = 2, tmp = new Float32Array(src.length), out = new Float32Array(src.length);
+      var x, y, i, c, acc, cnt, xx, yy;
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          for (c = 0; c < 3; c++) {
+            acc = 0; cnt = 0;
+            for (xx = x - r; xx <= x + r; xx++) {
+              if (xx < 0 || xx >= w) continue;
+              acc += src[(y * w + xx) * 4 + c]; cnt++;
+            }
+            tmp[(y * w + x) * 4 + c] = acc / cnt;
+          }
+          tmp[(y * w + x) * 4 + 3] = 255;
+        }
+      }
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          for (c = 0; c < 3; c++) {
+            acc = 0; cnt = 0;
+            for (yy = y - r; yy <= y + r; yy++) {
+              if (yy < 0 || yy >= h) continue;
+              acc += tmp[(yy * w + x) * 4 + c]; cnt++;
+            }
+            out[(y * w + x) * 4 + c] = acc / cnt;
+          }
+          out[(y * w + x) * 4 + 3] = 255;
+        }
+      }
+      var res = new Uint8ClampedArray(src.length);
+      for (i = 0; i < src.length; i++) res[i] = out[i];
+      return res;
+    }
+
+    /* ============ v4: 皮膚選區（YCbCr 膚色檢測） ============ */
+    // 對 Float32Array mask 做半徑 2 可分離 box blur；做兩次 ≈ 半徑 4 羽化
+    function blurMask(src, w, h) {
+      var r = 2;
+      var tmp = new Float32Array(src.length), out = new Float32Array(src.length);
+      var x, y, xx, yy, acc, cnt;
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          acc = 0; cnt = 0;
+          for (xx = x - r; xx <= x + r; xx++) {
+            if (xx < 0 || xx >= w) continue;
+            acc += src[y * w + xx]; cnt++;
+          }
+          tmp[y * w + x] = acc / cnt;
+        }
+      }
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          acc = 0; cnt = 0;
+          for (yy = y - r; yy <= y + r; yy++) {
+            if (yy < 0 || yy >= h) continue;
+            acc += tmp[yy * w + x]; cnt++;
+          }
+          out[y * w + x] = acc / cnt;
+        }
+      }
+      return out;
+    }
+
+    /* ============ v6: 美顏算法（形態學清理＋美白＋磨皮） ============ */
+    function cleanSkinMask(mask, w, h) {
+      var n = w * h;
+      var x, y, i, dx, dy;
+      var eroded = new Uint8Array(n);
+      var opened = new Uint8Array(n);
+      var row, r2, xx, yy, ok, hit;
+      for (y = 0; y < h; y++) {
+        row = y * w;
+        for (x = 0; x < w; x++) {
+          if (mask[row + x] <= 0.5) { continue; }
+          ok = 1;
+          for (dy = -1; dy <= 1; dy++) {
+            yy = y + dy;
+            if (yy < 0 || yy >= h) { ok = 0; break; }
+            r2 = yy * w;
+            for (dx = -1; dx <= 1; dx++) {
+              xx = x + dx;
+              if (xx < 0 || xx >= w || mask[r2 + xx] <= 0.5) { ok = 0; break; }
+            }
+            if (!ok) { break; }
+          }
+          if (ok) { eroded[row + x] = 1; }
+        }
+      }
+      for (y = 0; y < h; y++) {
+        row = y * w;
+        for (x = 0; x < w; x++) {
+          hit = 0;
+          for (dy = -1; dy <= 1 && !hit; dy++) {
+            yy = y + dy;
+            if (yy < 0 || yy >= h) { continue; }
+            r2 = yy * w;
+            for (dx = -1; dx <= 1; dx++) {
+              xx = x + dx;
+              if (xx < 0 || xx >= w) { continue; }
+              if (eroded[r2 + xx]) { hit = 1; break; }
+            }
+          }
+          opened[row + x] = hit;
+        }
+      }
+      var parent = new Int32Array(n);
+      for (i = 0; i < n; i++) { parent[i] = opened[i] ? i : -1; }
+      function find(a) {
+        var r = a;
+        while (parent[r] !== r) { r = parent[r]; }
+        while (parent[a] !== r) { var t = parent[a]; parent[a] = r; a = t; }
+        return r;
+      }
+      for (y = 0; y < h; y++) {
+        row = y * w;
+        for (x = 0; x < w; x++) {
+          i = row + x;
+          if (!opened[i]) { continue; }
+          if (x > 0 && opened[i - 1]) {
+            var a = find(i), b = find(i - 1);
+            if (a !== b) { parent[a] = b; }
+          }
+          if (y > 0 && opened[i - w]) {
+            var c = find(i), d2 = find(i - w);
+            if (c !== d2) { parent[c] = d2; }
+          }
+        }
+      }
+      var size = new Int32Array(n);
+      for (i = 0; i < n; i++) {
+        if (!opened[i]) { continue; }
+        size[find(i)]++;
+      }
+      var minSize = Math.floor(n * 0.001);
+      var out = new Float32Array(n);
+      for (i = 0; i < n; i++) {
+        if (!opened[i]) { continue; }
+        if (size[find(i)] >= minSize) { out[i] = 1; }
+      }
+      return out;
+    }
+
+    function applyWhiten(imgData, skinMask, amount) {
+      var w = imgData.width, h = imgData.height, data = imgData.data;
+      var n = w * h;
+      var k = Math.max(0, Math.min(1, amount));
+      if (k <= 0) { return; }
+      var i, p;
+      for (i = 0; i < n; i++) {
+        var m = skinMask[i] * k;
+        if (m <= 0.001) { continue; }
+        p = i * 4;
+        var r = data[p], g = data[p + 1], b = data[p + 2];
+        var y  = 0.299 * r + 0.587 * g + 0.114 * b;
+        var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        var yn = y / 255;
+        var y2 = y + (1 - yn) * yn * 0.55 * 255;
+        var cb2 = cb, cr2 = cr;
+        if (cb < 110) { cb2 = cb + (110 - cb) * 0.12; }
+        if (cr > 150) { cr2 = cr + (150 - cr) * 0.12; }
+        cr2 += 2.0;
+        cb2 -= 1.5;
+        var r2 = y2 + 1.402 * (cr2 - 128);
+        var g2 = y2 - 0.344136 * (cb2 - 128) - 0.714136 * (cr2 - 128);
+        var b2 = y2 + 1.772 * (cb2 - 128);
+        r2 = r2 <= 250 ? r2 : 255 - 5 / (1 + (r2 - 250) / 5);
+        g2 = g2 <= 250 ? g2 : 255 - 5 / (1 + (g2 - 250) / 5);
+        b2 = b2 <= 250 ? b2 : 255 - 5 / (1 + (b2 - 250) / 5);
+        data[p]     = r + (r2 - r) * m;
+        data[p + 1] = g + (g2 - g) * m;
+        data[p + 2] = b + (b2 - b) * m;
+      }
+    }
+
+    function applySmooth(imgData, skinMask, amount) {
+      var w = imgData.width, h = imgData.height, data = imgData.data;
+      var n = w * h;
+      var k = Math.max(0, Math.min(1, amount));
+      if (k <= 0) { return; }
+      var R = 3;
+      var sigS2 = 2 * 2 * 2;
+      var sigR2 = 2 * 25 * 25;
+      var ks = new Float32Array((2 * R + 1) * (2 * R + 1));
+      var dx, dy, t = 0;
+      for (dy = -R; dy <= R; dy++) {
+        for (dx = -R; dx <= R; dx++) {
+          ks[t++] = Math.exp(-(dx * dx + dy * dy) / sigS2);
+        }
+      }
+      var LUTN = 65026;
+      var lut = new Float32Array(LUTN);
+      var q;
+      for (q = 0; q < LUTN; q++) { lut[q] = Math.exp(-q / sigR2); }
+      var x, y, i, p;
+      var sx = new Float32Array(n * 3);
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          i = y * w + x;
+          if (skinMask[i] <= 0.05) { continue; }
+          p = i * 4;
+          var r0 = data[p], g0 = data[p + 1], b0 = data[p + 2];
+          var sr = 0, sg = 0, sb = 0, sw = 0, ki = 0;
+          for (dy = -R; dy <= R; dy++) {
+            var yy = y + dy;
+            if (yy < 0 || yy >= h) { ki += 2 * R + 1; continue; }
+            var yyw = yy * w;
+            for (dx = -R; dx <= R; dx++) {
+              var wsp = ks[ki++];
+              var xx = x + dx;
+              if (xx < 0 || xx >= w) { continue; }
+              q = (yyw + xx) * 4;
+              var dr = data[q] - r0;
+              var dg = data[q + 1] - g0;
+              var db = data[q + 2] - b0;
+              var d2 = (dr * dr + dg * dg + db * db) / 3;
+              if (d2 >= LUTN) { d2 = LUTN - 1; }
+              var wr = wsp * lut[d2 | 0];
+              sr += data[q] * wr;
+              sg += data[q + 1] * wr;
+              sb += data[q + 2] * wr;
+              sw += wr;
+            }
+          }
+          sx[i * 3] = sr / sw;
+          sx[i * 3 + 1] = sg / sw;
+          sx[i * 3 + 2] = sb / sw;
+        }
+      }
+      for (i = 0; i < n; i++) {
+        var m = skinMask[i] * k;
+        if (m <= 0.001) { continue; }
+        p = i * 4;
+        data[p]     = data[p]     + (sx[i * 3]     - data[p]) * m;
+        data[p + 1] = data[p + 1] + (sx[i * 3 + 1] - data[p + 1]) * m;
+        data[p + 2] = data[p + 2] + (sx[i * 3 + 2] - data[p + 2]) * m;
+      }
+    }
+
+    /* mask 重採樣（下載全解像用；preview 同 mask 同尺寸唔使） */
+    function resampleMask(mask, mw, mh, w, h) {
+      if (mw === w && mh === h) return mask;
+      var out = new Float32Array(w * h);
+      var x, y;
+      for (y = 0; y < h; y++) {
+        var my = Math.min(mh - 1, Math.round(y * mh / h));
+        for (x = 0; x < w; x++) {
+          var mx = Math.min(mw - 1, Math.round(x * mw / w));
+          out[y * w + x] = mask[my * mw + mx];
+        }
+      }
+      return out;
+    }
+
+    // v10.9: mask 逐行重採樣（公式同 resampleMask 逐點一致），分條導出用
+    function resampleMaskRows(mask, mw, mh, w, h, y0, rows) {
+      var out = new Float32Array(w * rows);
+      var x, ly, y;
+      for (ly = 0; ly < rows; ly++) {
+        y = y0 + ly;
+        var my = Math.min(mh - 1, Math.round(y * mh / h));
+        for (x = 0; x < w; x++) {
+          var mx = Math.min(mw - 1, Math.round(x * mw / w));
+          out[ly * w + x] = mask[my * mw + mx];
+        }
+      }
+      return out;
+    }
+
+    // v10.5: 檢測來源就緒未 — 人物模型仲載緊/計緊嗰陣唔好行舊檢測住：
+    // 舊檢測喺未還原嘅原圖上會誤觸「<0.1% 自動停用」，等人物概率到咗都翻唔返生。
+    function skinSourceReady() {
+      if (personProb && personSeq === photoSeq) return true;
+      if (segFailed) return true;
+      if (!segReady && !segLoading) return true; // 模型根本用唔到 → 舊檢測頂上
+      return false;
+    }
+
+    // v10.5: 皮膚檢測分流 — 有人物概率圖就用 AI 閘門版；未載好就用舊 YCbCr 版頂住。
+    // 回傳 {mask, mw, mh, k, pct}；皮膚太少就回傳 null（叫出面自動停用）。
+    function computeSkin(base, w, h) {
+      var person = getPersonAt(w, h);
+      if (person) return computeSkinAI(base, w, h, person);
+      return computeSkinLegacy(base, w, h);
+    }
+
+    // v10.5: 人物閘門清理 — 3x3 opening + 連通域（保留最大域 + >=0.05% 嘅域，唔好誤殺細人）
+    function cleanGate(bin, w, h) {
+      var n = w * h, x, y, i, dx, dy, xx, yy, row;
+      var eroded = new Uint8Array(n), opened = new Uint8Array(n);
+      for (y = 0; y < h; y++) {
+        row = y * w;
+        for (x = 0; x < w; x++) {
+          if (!bin[row + x]) continue;
+          var ok = 1;
+          for (dy = -1; dy <= 1 && ok; dy++) {
+            yy = y + dy;
+            if (yy < 0 || yy >= h) { ok = 0; break; }
+            for (dx = -1; dx <= 1; dx++) {
+              xx = x + dx;
+              if (xx < 0 || xx >= w || !bin[yy * w + xx]) { ok = 0; break; }
+            }
+          }
+          if (ok) eroded[row + x] = 1;
+        }
+      }
+      for (y = 0; y < h; y++) {
+        row = y * w;
+        for (x = 0; x < w; x++) {
+          var hit = 0;
+          for (dy = -1; dy <= 1 && !hit; dy++) {
+            yy = y + dy;
+            if (yy < 0 || yy >= h) continue;
+            for (dx = -1; dx <= 1; dx++) {
+              xx = x + dx;
+              if (xx < 0 || xx >= w) continue;
+              if (eroded[yy * w + xx]) { hit = 1; break; }
+            }
+          }
+          opened[row + x] = hit;
+        }
+      }
+      // 連通域（union-find 兩遍，同 cleanSkinMask 同款）
+      var parent = new Int32Array(n);
+      for (i = 0; i < n; i++) parent[i] = opened[i] ? i : -1;
+      function find(a) {
+        var r = a;
+        while (parent[r] !== r) r = parent[r];
+        while (parent[a] !== r) { var t = parent[a]; parent[a] = r; a = t; }
+        return r;
+      }
+      for (y = 0; y < h; y++) {
+        row = y * w;
+        for (x = 0; x < w; x++) {
+          i = row + x;
+          if (!opened[i]) continue;
+          if (x > 0 && opened[i - 1]) { var a1 = find(i), b1 = find(i - 1); if (a1 !== b1) parent[a1] = b1; }
+          if (y > 0 && opened[i - w]) { var a2 = find(i), b2 = find(i - w); if (a2 !== b2) parent[a2] = b2; }
+        }
+      }
+      var size = new Int32Array(n), maxRoot = -1, maxSize = 0;
+      for (i = 0; i < n; i++) {
+        if (!opened[i]) continue;
+        var r0 = find(i);
+        size[r0]++;
+        if (size[r0] > maxSize) { maxSize = size[r0]; maxRoot = r0; }
+      }
+      var minSize = Math.floor(n * 0.0005);
+      var out = new Uint8Array(n);
+      for (i = 0; i < n; i++) {
+        if (!opened[i]) continue;
+        var rr = find(i);
+        if (rr === maxRoot || size[rr] >= minSize) out[i] = 1;
+      }
+      return out;
+    }
+
+    /* v10.5 主檢測（PP-HumanSeg 閘門版；Python 實測 7 張相驗證）：
+       閘門 = 人物概率 >0.3（清理後）；閘門 <0.3% → null。
+       放寬盒（Cb70-140/Cr120-185/Y>45）喺閘門命中 >=55% → 光支：皮膚 = 閘門 ∩ 放寬盒；
+       否則暗支 ProxyA：皮膚 = 閘門 − (Y<28) − (飽和度>0.42)。
+       軟 mask = 皮膚 × clip(人物概率/0.5) 再 blur 兩次；skinK 喺「皮膚∩放寬盒」像素計（唔夠就成個皮膚計）。 */
+    function computeSkinAI(base, w, h, gs) {
+      var d = base.data, n = w * h, i;
+      var gate = new Uint8Array(n);
+      for (i = 0; i < n; i++) if (gs[i] > 0.3) gate[i] = 1;
+      gate = cleanGate(gate, w, h);
+      var gateCnt = 0;
+      for (i = 0; i < n; i++) gateCnt += gate[i];
+      if (gateCnt < n * 0.003) return null;
+      // pass 1：計放寬盒命中率
+      var r, g, b, y, cb, cr, hitCnt = 0;
+      for (i = 0; i < n; i++) {
+        if (!gate[i]) continue;
+        r = d[i * 4]; g = d[i * 4 + 1]; b = d[i * 4 + 2];
+        y = 0.299 * r + 0.587 * g + 0.114 * b;
+        cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        if (cb >= 70 && cb <= 140 && cr >= 120 && cr <= 185 && y > 45) hitCnt++;
+      }
+      var light = (hitCnt / gateCnt) >= 0.55;
+      // pass 2：揀皮膚 + 累計 skinK 統計
+      var skin = new Uint8Array(n);
+      var skinCnt = 0;
+      var kR = 0, kG = 0, kCnt = 0;       // 皮膚∩放寬盒（計 k 首選）
+      var aR = 0, aG = 0;                 // 成個皮膚（後備）
+      var mx, mn, sat, relaxed;
+      for (i = 0; i < n; i++) {
+        if (!gate[i]) continue;
+        r = d[i * 4]; g = d[i * 4 + 1]; b = d[i * 4 + 2];
+        y = 0.299 * r + 0.587 * g + 0.114 * b;
+        cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        relaxed = (cb >= 70 && cb <= 140 && cr >= 120 && cr <= 185 && y > 45);
+        var isSkin;
+        if (light) {
+          isSkin = relaxed;
+        } else {
+          mx = Math.max(r, g, b); mn = Math.min(r, g, b);
+          sat = mx > 0 ? (mx - mn) / mx : 0;
+          isSkin = (y >= 28 && sat <= 0.42);
+        }
+        if (isSkin) {
+          skin[i] = 1; skinCnt++;
+          aR += r; aG += g;
+          if (relaxed) { kR += r; kG += g; kCnt++; }
+        }
+      }
+      if (skinCnt < n * 0.001) return null;
+      var skinRG;
+      if (kCnt >= 30) skinRG = kR / Math.max(kG, 1e-6);
+      else skinRG = aR / Math.max(aG, 1e-6);
+      var skinK = clamp(1.12 / skinRG, 0.85, 1.5);
+      var mask = new Float32Array(n);
+      for (i = 0; i < n; i++) {
+        if (skin[i]) {
+          var gv = gs[i] / 0.5;
+          mask[i] = gv > 1 ? 1 : gv;
+        }
+      }
+      mask = blurMask(mask, w, h);
+      mask = blurMask(mask, w, h);
+      return { mask: mask, mw: w, mh: h, k: skinK, pct: skinCnt / n * 100 };
+    }
+
+    // 舊檢測（YCbCr 死閾值）— 只做人物模型未載好／載入失敗嗰陣嘅後備。
+    function computeSkinLegacy(base, w, h) {
+      var d = base.data, n = w * h;
+      var mask = new Float32Array(n);
+      var sumR = 0, sumG = 0, cnt = 0;
+      var i, r, g, b, y, cb, cr;
+      for (i = 0; i < n; i++) {
+        r = d[i * 4]; g = d[i * 4 + 1]; b = d[i * 4 + 2];
+        y = 0.299 * r + 0.587 * g + 0.114 * b;
+        cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        if (cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && y > 80) {
+          mask[i] = 1;
+          sumR += r; sumG += g; cnt++;
+        }
+      }
+      if (cnt < n * 0.001) return null; // v7: 0.5%→0.1%，水下皮膚難檢測，唔好咁易關
+      mask = cleanSkinMask(mask, w, h); // v6: 形態學去散點＋碎塊（羽化前做）
+      // 實測：用戶鍾意皮膚微暖，目標 R/G = 1.12（7 張目標平均）
+      // skinRG < 1.12 → 加暖；> 1.12 → 輕微降
+      var skinRG = sumR / Math.max(sumG, 1e-6);
+      var skinK = clamp(1.12 / skinRG, 0.85, 1.5);
+      mask = blurMask(mask, w, h);
+      mask = blurMask(mask, w, h);
+      return { mask: mask, mw: w, mh: h, k: skinK, pct: cnt / n * 100 }; // v7: 回傳檢測%
+    }
+
+    // 取皮膚 mask（快取；base 變咗先重計）
+    function getSkin(base, w, h, aiK) {
+      var key = photoSeq + "|" + w + "x" + h + "|" + aiK.toFixed(3);
+      if (skinCache && skinCacheKey === key) return skinCache;
+      skinCache = computeSkin(base, w, h);
+      skinCacheKey = key;
+      return skinCache;
+    }
+
+    var lastSkinPct = 0;
+    /* ============ v10.7: 美白/磨皮遮罩（同皮膚選區開關解耦） ============
+       v10.6 實測：皮膚選區關咗／自動停用嗰陣，美白桿像素變動 = 0（靜靜死咗）。
+       而家：美白/磨皮自己攞遮罩——皮膚遮罩優先，認唔到膚色就用人物偵測範圍做後備，
+       兩樣都冇先至停用，並喺美白桿下面出狀態字，唔再冇聲冇氣。 */
+    var gateMaskCache = null, gateMaskKey = "";
+    function personGateMask(w, h) {
+      var key = photoSeq + "|" + w + "x" + h + "|" + (personFromAi ? "a" : "o");
+      if (gateMaskKey === key) return gateMaskCache;
+      var prob = getPersonAt(w, h);
+      gateMaskKey = key; gateMaskCache = null;
+      if (!prob) return null;
+      var n = w * h, m = new Float32Array(n), cnt = 0, i, v;
+      for (i = 0; i < n; i++) {
+        v = (prob[i] - 0.30) / 0.45; if (v < 0) v = 0; if (v > 1) v = 1;
+        m[i] = v; if (v > 0.5) cnt++;
+      }
+      if (cnt < n * 0.001) return null;
+      boxBlur(m, w, h, 2); boxBlur(m, w, h, 2);
+      gateMaskCache = m;
+      return m;
+    }
+    function effectiveSkinMask(base, w, h, aiK) {
+      var skin = getSkin(base, w, h, aiK);
+      if (skin) return { mask: skin.mask, via: "skin" };
+      var gm = personGateMask(w, h);
+      if (gm) return { mask: gm, via: "person" };
+      return null;
+    }
+    function updateWhitenNote(state) {
+      var el = $("whitenNote"); if (!el) return;
+      if (state === "person") { el.textContent = "（未認到膚色，美白／磨皮暫用人物偵測範圍）"; el.classList.remove("hidden"); }
+      else if (state === "none") { el.textContent = "⚠️ 未偵測到人物／膚色，美白同磨皮暫時無效"; el.classList.remove("hidden"); }
+      else { el.textContent = ""; el.classList.add("hidden"); }
+    }
+    // v7: 將皮膚 mask 疊加顯示（紅色半透明），等用戶睇到檢測到邊度
+    function overlaySkinMask(imgData, mask) {
+      var d = imgData.data, n = imgData.width * imgData.height, i, p;
+      for (i = 0; i < n; i++) {
+        if (mask[i] > 0.3) {
+          p = i * 4;
+          d[p] = d[p] * 0.5 + 255 * 0.5;
+          d[p+1] = d[p+1] * 0.5;
+          d[p+2] = d[p+2] * 0.5;
+        }
+      }
+    }
+    // 皮膚區 R 通道乘 skinK（只郁 R，唔郁 G/B）；strength 0..1
+    function applySkin(imgData, skin, strength, yOff, fullH) {
+      if (!skin || strength <= 0) return imgData;
+      var d = imgData.data, w = imgData.width, h = imgData.height;
+      var yo = yOff || 0, fh = fullH || h; // v10.9: 分條導出傳入絕對行號
+      var mask = skin.mask, mw = skin.mw, mh = skin.mh;
+      var kk = 1 + (skin.k - 1) * strength;
+      if (Math.abs(kk - 1) < 0.0005) return imgData;
+      var x, y, mx, my, m, i, f;
+      for (y = 0; y < h; y++) {
+        my = Math.min(mh - 1, Math.round((yo + y) * mh / fh));
+        for (x = 0; x < w; x++) {
+          mx = Math.min(mw - 1, Math.round(x * mw / w));
+          m = mask[my * mw + mx];
+          if (m <= 0) continue;
+          i = (y * w + x) * 4;
+          f = 1 + (kk - 1) * m;
+          d[i] = d[i] * f;
+        }
+      }
+      return imgData;
+    }
+
+    var scratchPv = document.createElement("canvas");
+    // v10.4: renderPreview 分流 — fast=true 行細解像度（拖動中），否則行全預覽解像度（原 v10.3 行為）
+    function renderPreview(fast) {
+      if (fast && fastReady) { renderFast(); return; }
+      renderFull();
+    }
+
+    // v10.4: 細解像度管線（同 renderFull 同一條管線、同一參數，只係解像度細）
+    // 唔郁 lastBasePv / origCanvas / 皮膚自動停用，嗰啲留返全解像度 render 負責。
+    function renderFast() {
+      var p = getParams();
+      var w = fastW, h = fastH;
+      if (rawMode && rawStore) {
+        var img = developRawSampled(p.exposure, w, h);
+        fastOrig.width = w; fastOrig.height = h;
+        fastOrig.getContext("2d").putImageData(img, 0, 0);
+        p.exposure = 0;
+      }
+      if (aiPv !== fastAiSrc) {
+        if (aiPv) {
+          if (!fastAi) fastAi = document.createElement("canvas");
+          fastAi.width = w; fastAi.height = h;
+          fastAi.getContext("2d").drawImage(aiPv, 0, 0, w, h);
+        } else fastAi = null;
+        fastAiSrc = aiPv;
+      }
+      fastScratch.width = w; fastScratch.height = h;
+      var sctx = fastScratch.getContext("2d", { willReadFrequently: true });
+      var base = blendData(fastOrig, fastAi, w, h, p.aiK, sctx);
+      // v10.7：同 renderFull 睇齊——美白/磨皮解耦（皮膚遮罩優先、人物範圍後備）
+      var skinF = null;
+      if (skinOn && !skinAutoOff && skinSourceReady()) {
+        skinF = getSkin(base, w, h, p.aiK);
+        if (skinF) {
+          applySkin(base, skinF, parseInt($("skinStrength").value, 10) / 100);
+          lastSkinPct = skinF.pct; /* P1-2：快預覽路徑都記低覆蓋率，只供 skinNote 顯示 */
+        }
+      }
+      if (p.whiten > 0 || p.smoothSkin > 0 || skinMaskView) {
+        var mF = skinF ? skinF.mask : null;
+        if (!mF && skinSourceReady()) {
+          var emF = effectiveSkinMask(base, w, h, p.aiK);
+          if (emF) mF = emF.mask;
+        }
+        if (mF) {
+          if (p.whiten > 0) applyWhiten(base, mF, p.whiten);
+          if (p.smoothSkin > 0) applySmooth(base, mF, p.smoothSkin);
+          if (skinMaskView) overlaySkinMask(base, mF);
+        }
+      }
+      applyBasic(base, p);
+      applyColor(base, p);
+      applyDetail(base, p);
+      applyEffects(base, p);
+      fastResult.width = w; fastResult.height = h;
+      fastResult.getContext("2d").putImageData(base, 0, 0);
+      var rctx = resultCanvas.getContext("2d");
+      rctx.imageSmoothingEnabled = true;
+      rctx.drawImage(fastResult, 0, 0, pvW, pvH);
+    }
+
+    function renderFull() {
+      // v11.0 WP2b-2b: 兩段式預覽階段（rawMode 已開但 rawStore 未有）→ 數據未到，
+      // 呢個時候拖滑桿會撞到未初始化嘅 origPv/aiPv（pvW=0）而拋錯，一律唔郁。
+      if (rawMode && !rawStore) return;
+      if (!origImg && !rawMode) return;
+      var p = getParams();
+      // v5: RAW 嘅曝光由 16-bit 重新開發（唔經 8-bit 乘法）
+      if (rawMode && rawStore) {
+        developRawPreview(p.exposure);
+        // v10.7：AI 顏色層嘅亮度嚟自建立嗰刻嘅 origPv。曝光變咗要用新亮度重建顏色層，
+        // 否則 AI 強度>0 時推曝光結果完全唔郁（v10.6 實測：結果亮度零變化、淨係原圖變）。
+        // 用快取嘅 AI 原始輸出重建，唔使重跑推理；原圖（origCanvas）永遠唔喺度郁。
+        if (aiRawOut && aiPv && aiPvEv !== p.exposure) {
+          buildChromaAiPv(aiRawOut, pvW, pvH);
+          aiPvEv = p.exposure;
+          skinCache = null; skinCacheKey = "";
+        }
+        p.exposure = 0;
+      }
+      scratchPv.width = pvW; scratchPv.height = pvH;
+      var sctx = scratchPv.getContext("2d", { willReadFrequently: true });
+      var base = blendData(origPv, aiPv, pvW, pvH, p.aiK, sctx);
+      lastBasePv = new ImageData(new Uint8ClampedArray(base.data), pvW, pvH);
+      // v10.5: 人物概率未計好就而家觸發（RAW 路徑唔經 afterImageReady，靠呢度補）
+      if (!personBusy && personSeq !== photoSeq) ensurePerson(false);
+      // v6 管線：皮膚分區（白平衡＋美白＋磨皮） → 基本 → 顏色 → 細節 → 效果
+      // v10.7：美白/磨皮同「皮膚選區」開關解耦——開關只管皮膚白平衡（applySkin）；
+      // 美白/磨皮用 effectiveSkinMask（皮膚遮罩優先、人物範圍後備、都冇就出提示字）。
+      var effMask = null, effVia = "skin";
+      if (skinOn && !skinAutoOff && skinSourceReady()) {
+        var skin = getSkin(base, pvW, pvH, p.aiK);
+        if (skin) {
+          applySkin(base, skin, parseInt($("skinStrength").value, 10) / 100);
+          lastSkinPct = skin.pct;
+          updateSkinUI(); /* P1-2：覆蓋率計好即刻刷新 skinNote 顯示 */
+          effMask = skin.mask;
+        } else {
+          skinAutoOff = true;
+          updateSkinUI();
+        }
+      }
+      if (p.whiten > 0 || p.smoothSkin > 0 || skinMaskView) {
+        if (!effMask && skinSourceReady()) {
+          var em = effectiveSkinMask(base, pvW, pvH, p.aiK);
+          if (em) { effMask = em.mask; effVia = em.via; }
+        }
+        if (effMask) {
+          if (p.whiten > 0) applyWhiten(base, effMask, p.whiten);
+          if (p.smoothSkin > 0) applySmooth(base, effMask, p.smoothSkin);
+          if (skinMaskView) overlaySkinMask(base, effMask);
+          updateWhitenNote(effVia);
+        } else {
+          updateWhitenNote("none");
+        }
+      }
+      applyBasic(base, p);
+      applyColor(base, p);
+      applyDetail(base, p);
+      applyEffects(base, p);
+      resultCanvas.getContext("2d").putImageData(base, 0, 0);
+    }
+
+    function requestRender(fast) {
+      dlCacheDrop(); // v10.9: 任何調整都作廢導出緩存（函數喺下載段定義，宣告會 hoist）
+      if (fast) {
+        scheduleFullRender();
+        if (renderQueued && queuedFull) return; // 已有全解像度排緊，唔使再排細圖
+        if (renderQueued) { queuedFast = true; return; }
+        renderQueued = true; queuedFast = true;
+        requestAnimationFrame(runQueuedRender);
+      } else {
+        if (fullTimer) { clearTimeout(fullTimer); fullTimer = null; }
+        if (renderQueued && queuedFull) return;
+        renderQueued = true; queuedFull = true; queuedFast = false;
+        requestAnimationFrame(runQueuedRender);
+      }
+    }
+    function runQueuedRender() {
+      var fast = queuedFast && !queuedFull;
+      renderQueued = false; queuedFast = false; queuedFull = false;
+      renderPreview(fast);
+      if (!fast) dlScheduleIdleCache(); // v10.9: 全解像 render 完成 → 1.5 秒後背景預備導出圖
+    }
+    // 拖動停手 250ms 後自動補算一次全解像度（放手嘅 change 事件會即刻觸發，呢個係雙保險）
+    function scheduleFullRender() {
+      if (fullTimer) clearTimeout(fullTimer);
+      fullTimer = setTimeout(function () { fullTimer = null; requestRender(false); }, 250);
+    }
+
+    /* ============ 對比拖動 ============ */
+    // v10.12 真因：stage 成日係 .sticky——result 層按 max-height 42/52vh＋width:auto
+    // 置中，佔嘅框細過成個 stage（直倒相兩邊留空位）；但 orig 層 CSS 係
+    // inset:0＋width/height:100%，拉滿成個 stage 闊框，於是原圖被橫向拉闊
+    // （直倒 1320×2348 變 ~2.3:1 橫幅）。修法：orig 層由 JS 按 result 實際
+    // 顯示框逐 px 定位，兩層同一位置、同一縮放、同一比例；分隔線同拖動
+    // 座標亦改用相片框（唔再用 stage 框），拉桿先至逐像素對齊。
+    // 顯示層修法——origCanvas 數據本身一啲都唔郁（原圖 bit-identical 鐵律）。
+    function imgRect() { return resultCanvas.getBoundingClientRect(); }
+    function syncOrigBox() {
+      var r = imgRect(), s = stage.getBoundingClientRect();
+      origCanvas.style.left = (r.left - s.left) + "px";
+      origCanvas.style.top = (r.top - s.top) + "px";
+      origCanvas.style.right = "auto";
+      origCanvas.style.bottom = "auto";
+      origCanvas.style.width = r.width + "px";
+      origCanvas.style.height = r.height + "px";
+    }
+    function updateCompare() {
+      syncOrigBox();
+      var r = imgRect(), s = stage.getBoundingClientRect();
+      var pct = comparePos * 100;
+      divider.style.left = (r.left - s.left + comparePos * r.width) + "px";
+      origCanvas.style.clipPath = "inset(0 " + (100 - pct) + "% 0 0)";
+    }
+    var dragging = false;
+    function stagePos(e) {
+      var r = imgRect();
+      var x = (e.clientX - r.left) / r.width;
+      return Math.min(1, Math.max(0, x));
+    }
+    window.addEventListener("resize", function () { if (origImg || rawMode) updateCompare(); });
+    stage.addEventListener("pointerdown", function (e) {
+      if (sampling) { sampleAt(e); return; }
+      dragging = true;
+      try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+      comparePos = stagePos(e);
+      updateCompare();
+    });
+    stage.addEventListener("pointermove", function (e) {
+      if (!dragging || sampling) return;
+      comparePos = stagePos(e);
+      updateCompare();
+    });
+    stage.addEventListener("pointerup", function () { dragging = false; });
+    stage.addEventListener("pointercancel", function () { dragging = false; });
+
+    /* ============ 水滴白平衡 ============ */
+    var wbBtn = $("wbBtn"), wbClearBtn = $("wbClearBtn"), wbSwatch = $("wbSwatch");
+    function setSampling(on) {
+      sampling = on;
+      stage.classList.toggle("sampling", on);
+      sampleHint.classList.toggle("on", on);
+      wbBtn.classList.toggle("active", on);
+      wbBtn.textContent = on ? "💧 撳相中白色位取樣…" : "💧 水滴白平衡取樣";
+    }
+    function updateWbUI() {
+      wbClearBtn.disabled = !wb;
+      if (wb && lastSampleRGB) {
+        wbSwatch.classList.add("on");
+        wbSwatch.style.background = "rgb(" + lastSampleRGB[0] + "," + lastSampleRGB[1] + "," + lastSampleRGB[2] + ")";
+      } else {
+        wbSwatch.classList.remove("on");
+      }
+    }
+    var lastSampleRGB = null;
+    function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+    function sampleAt(e) {
+      if (!lastBasePv) return;
+      var rect = imgRect(); // v10.12：取樣座標改用相片框（舊用 stage 框，直倒相會採錯像素）
+      var cx = Math.round((e.clientX - rect.left) / rect.width * pvW);
+      var cy = Math.round((e.clientY - rect.top) / rect.height * pvH);
+      var half = 7, sr = 0, sg = 0, sb = 0, cnt = 0;
+      var d = lastBasePv.data;
+      for (var y = cy - half; y <= cy + half; y++) {
+        for (var x = cx - half; x <= cx + half; x++) {
+          if (x < 0 || y < 0 || x >= pvW || y >= pvH) continue;
+          var i = (y * pvW + x) * 4;
+          sr += d[i]; sg += d[i + 1]; sb += d[i + 2]; cnt++;
+        }
+      }
+      if (!cnt) return;
+      var ar = sr / cnt, ag = sg / cnt, ab = sb / cnt;
+      lastSampleRGB = [Math.round(ar), Math.round(ag), Math.round(ab)];
+      var gray = (ar + ag + ab) / 3;
+      if (gray < 4) { showError("取樣位置太暗，做唔到白平衡基準，請撳光啲、白啲嘅位置。"); return; }
+      clearError();
+      wb = {
+        r: clamp(gray / Math.max(ar, 1), 0.25, 8.0),
+        g: clamp(gray / Math.max(ag, 1), 0.25, 8.0),
+        b: clamp(gray / Math.max(ab, 1), 0.25, 8.0)
+      };
+      setSampling(false);
+      updateWbUI();
+      requestRender();
+    }
+    wbBtn.addEventListener("click", function () { setSampling(!sampling); });
+    wbClearBtn.addEventListener("click", function () {
+      wb = null; lastSampleRGB = null; updateWbUI(); requestRender();
+    });
+
+    /* ============ 滑桿 ============ */
+    function bindSlider(el, valEl, suffix) {
+      el.setAttribute("data-suffix", suffix); // v11.0 P3-1: 還原/重設時 syncValLabel 都知單位
+      var show = function () { valEl.textContent = el.value + suffix; };
+      // v10.4: 拖動中（input）行細解像度快速預覽；放手（change）即刻全解像度補算
+      el.addEventListener("input", function () { show(); requestRender(true); });
+      el.addEventListener("change", function () { requestRender(false); });
+      show();
+    }
+    bindSlider(sliders.ai, $("aiStrengthVal"), "%");
+    bindSlider(sliders.temp, $("tempVal"), "");
+    bindSlider(sliders.tint, $("tintVal"), "");
+    bindSlider(sliders.bright, $("brightVal"), "");
+    bindSlider(sliders.whiten, $("whitenVal"), "%");
+
+    /* ============ v4: 皮膚選區 UI ============ */
+    var skinBtn = $("skinBtn"), skinNote = $("skinNote");
+    /* P1-2／P1-3(b)（Stage 1 步驟 1）：顯示用，只讀 lastSkinPct，唔郁任何皮膚邏輯。
+       有皮膚：顯示「皮膚覆蓋率 X.X%」；覆蓋率 ＜1% 或自動停用：加「皮膚範圍細，呢條桿效果有限」。 */
+    function updateSkinUI() {
+      skinBtn.textContent = "🤚 皮膚選區：" + (skinOn && !skinAutoOff ? "開" : "關");
+      skinBtn.classList.toggle("active", skinOn && !skinAutoOff);
+      if (skinAutoOff) {
+        skinNote.textContent = "⚠️ 偵測唔到足夠皮膚（少過 0.1%），皮膚選區已自動停用。皮膚範圍細，呢條桿效果有限。";
+      } else if (skinOn && lastSkinPct > 0) {
+        var t = "AI 人物分割（PP-HumanSeg）＋膚色分析：先認人，再喺人物範圍入面揀皮膚，只將皮膚區拉向中性，背景唔郁。皮膚覆蓋率 " + lastSkinPct.toFixed(1) + "%。";
+        if (lastSkinPct < 1) t += "皮膚範圍細，呢條桿效果有限。";
+        skinNote.textContent = t;
+      } else {
+        skinNote.textContent = "AI 人物分割（PP-HumanSeg）＋膚色分析：先認人，再喺人物範圍入面揀皮膚，只將皮膚區拉向中性，背景唔郁。如果偵測到皮膚少過 0.1%，會自動停用。";
+      }
+    }
+    skinBtn.addEventListener("click", function () {
+      if (skinAutoOff) { skinAutoOff = false; skinCache = null; }
+      skinOn = !skinOn;
+      updateSkinUI();
+      requestRender();
+    });
+    var skinMaskBtn = $("skinMaskBtn");
+    skinMaskBtn.addEventListener("click", function () {
+      skinMaskView = !skinMaskView;
+      skinMaskBtn.textContent = skinMaskView ? "👁️ 閂皮膚範圍" : "👁️ 睇皮膚範圍";
+      skinMaskBtn.classList.toggle("active", skinMaskView);
+      requestRender();
+    });
+    bindSlider($("skinStrength"), $("skinStrengthVal"), "%");
+    var aiReoptBtn = $("aiReoptBtn"), aiAutoBtn = $("aiAutoBtn");
+    if (aiReoptBtn) aiReoptBtn.addEventListener("click", aiReoptimize);
+    if (aiAutoBtn) aiAutoBtn.addEventListener("click", aiAutoTune);
+    bindSlider($("smoothSkin"), $("smoothSkinVal"), "%");
+
+
+    /* ============ 按鈕 ============ */
+    $("resetBtn").addEventListener("click", function () {
+      sliders.ai.value = 100; sliders.temp.value = 0; sliders.tint.value = 0;
+      sliders.bright.value = defaultBright(); sliders.whiten.value = 0;
+      $("smoothSkin").value = 0;
+      resetProSliders(); // v5: 重設專業面板
+      wb = null; lastSampleRGB = null; updateWbUI();
+      // v4: 重置選擇性調整
+      skinOn = true; skinAutoOff = false; skinCache = null; updateSkinUI();
+      $("skinStrength").value = 70;
+      var ev = new Event("input");
+      [sliders.ai, sliders.temp, sliders.tint, sliders.bright, sliders.whiten,
+       $("skinStrength"), $("smoothSkin")]
+        .forEach(function (s) { s.dispatchEvent(ev); });
+      requestRender();
+    });
+    $("newPhotoBtn").addEventListener("click", function () { fileInput.click(); });
+    /* v11.0 F-02: 「舊預設」開關（兼容 v10.12 的亮度 +25 行為） */
+    var legacyBrightEl = $("legacyBright");
+    if (legacyBrightEl) legacyBrightEl.addEventListener("change", function () {
+      setSlider("bright", this.checked ? 25 : 0);
+      requestRender();
+    });
+    /* v11.0 F-05: 任何滑桿變動都記入當前圖狀態（捕獲階段，專業面板動態生成嘅都包到） */
+    document.addEventListener("input", function (ev) {
+      var t = ev.target;
+      if (t && t.type === "range" && t.id) saveCurrentAdjust();
+      if (t && t.id === "p_sharp") syncSharpR(); /* P1-3(a)：拖銳利度即刻同步半徑桿 disabled 狀態 */
+    }, true);
+    /* ===== v10.9 導出重寫：分級＋分條渲染＋緩存預備 =====
+       背景（v10.8 真機）：導入、修圖正常，一撳導出成頁跳返導入畫面——iOS
+       jetsam 殺頁重載。盤點 v10.8 導出嗰刻同時存在嘅全尺寸 buffer（16MP
+       導出、RAW 全尺寸來源計）：rawStore 395MB（全尺寸 Float32 解碼；v11.1 已降至 ≈197MB Uint16）＋
+       origFull/aiFull/rawFullCanvas 各 132MB＋成品畫布 64MB＋RAW baseC 64MB
+       ＋合併層（buildChromaAiPv 喺 12.5MP 開 Y/cbR/crR/cbS/crS/ws 六個
+       Float32 陣列 ≈300MB，連 aiScaled/aiD/origD/成品 ImageData ≈450MB）＋
+       blend ImageData 64MB＋全尺寸 mask Float32 64MB＋applyDetail 嘅 f 同
+       三個 blur 結果（每個 192MB）＋applySmooth sx 192MB——總峰值輕易過
+       1.2GB（大 JPG 來源亦過 1GB），爆 iOS 每頁記憶體上限。
+       v10.9 修法：
+       ① 分級：手機高清（預設，最長邊 ≤2400、JPEG 0.95，手機睇/分享同最高
+          畫質肉眼無分別）／最高畫質（v10.9 時原尺寸封頂 16MP、JPEG 1.0；
+          v10.10 用戶指示：輸出全部手機用，尺寸改為同樣封頂 ≤2400，
+          兩級分別只剩 JPEG 質素 0.95／1.0；v10.12 用戶最新指示：最高畫質
+          改返原圖尺寸，之後再改為按裝置分流——桌面 Chromium／Gecko 解鎖
+          全解像，任何 WebKit（iOS／macOS Safari、iPad 桌面 UA）同手機
+          一律 keep 16MP（WebKit canvas 上限 16,777,216px））；
+       ② 分條渲染：成條導出管線逐段（256 行＋16 行 halo）計，段 buffer
+          即用即棄；色度合併改三段逐段計（統計→增益→成圖），唔再開全尺寸
+          中間陣列；導出期間暫放 aiFull（有 aiRawOut 時）同 RAW 嘅
+          origFull/rawFullCanvas，完咗（finally）重建。峰值 ≈ 來源＋成品
+          ＋約 120MB 段工作區；
+       ③ 緩存預備：全解像 render 後停手 1.5 秒，背景（idle）預計好手機
+          高清成品；任何調整經 requestRender 即作廢；撳導出命中緩存就
+          直接編碼；
+       ④ 導出鎖 UI＋逐段進度；出檔三段式（share→a.download→長按圖）沿用
+          v10.6；JPEG 畫質跟級別（手機 0.95／最高 1.0）。 */
+    var DL_STRIP = 256, DL_HALO = 16;
+    var dlBusy = false;
+    /* v11.2：rAF＋100ms 超時雙保險——分頁背景化嗰陣 rAF 會被節流，單靠 rAF 嘅 yield
+       可以拖幾秒先返，成個導出迴圈就會企住；超時兜底保證每段最多等 100ms 就繼續，
+       進度先畫得出。正常情況 rAF 幾 ms 就返，兜底唔會觸發。 */
+    function dlNextFrame() {
+      return new Promise(function (res) {
+        var done = false;
+        var to = setTimeout(function () { if (!done) { done = true; res(); } }, 100);
+        requestAnimationFrame(function () {
+          if (done) return;
+          done = true; clearTimeout(to); setTimeout(res, 0);
+        });
+      });
+    }
+    /* ---------- 分級 ---------- */
+    function dlTier() {
+      var r = document.querySelector('input[name="dlTier"]:checked');
+      return r ? r.value : "mobile";
+    }
+    function dlTierName(t) { return t === "max" ? "最高畫質" : "手機高清"; }
+    function dlBtnLabel() { return "⬇ 導出相片（" + dlTierName(dlTier()) + "）"; }
+    /* v11.0 WP2b-1b: 裝置判定的**唯一來源**（引擎 / 手機 / 記憶體三件事一次講清楚）。
+       舊版有兩套獨立實作（DL_MAX_UNCAPPED 睇引擎、DEV_TIER 睇 memory），
+       兩者會講唔同嘅話：桌面 Firefox 有 navigator.deviceMemory 但值不可靠，
+       桌面 Safari 則完全冇 → 兩者都落到 mem<=4 分支。 */
+    var ENGINE = (function () {
+      var ua = navigator.userAgent || "";
+      var isChromium = /Chrome\/|HeadlessChrome\/|Chromium\/|Edg\//.test(ua);
+      var isFirefox = /Firefox\//.test(ua);
+      // iPad 桌面 UA 會扮 Macintosh，且係 WebKit（canvas 16.7MP 硬上限）
+      var isIPadDesktop = /Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+      var isWebKit = (/AppleWebKit\//.test(ua) && !isChromium) || isIPadDesktop;
+      var isMobile = /Mobile\/|Android|iPhone|iPad|iPod/.test(ua) || isIPadDesktop;
+      var hasMem = typeof navigator.deviceMemory === "number" && navigator.deviceMemory > 0;
+      return {
+        chromium: isChromium, firefox: isFirefox, webkit: isWebKit,
+        mobile: isMobile, mem: hasMem ? navigator.deviceMemory : 0 // 0 = 未知（Safari/Firefox 桌面）
+      };
+    })();
+    /* v11.0 WP2b: 裝置分級（解碼／導出上限統一由此提供，取代散落常數）
+       A = 桌面 Chromium/Gecko（記憶體充足或未知）；B = 桌面低記憶體；C/C- = 手機；S = 桌面 WebKit
+       鐵律：任何 WebKit（含 iOS 全瀏覽器、iPad 桌面 UA）canvas 硬上限 16,777,216px，
+       解碼與導出都唔可以超過 16MP，否則 iOS jetsam 直接殺頁。 */
+    var DEV_TIER = (function () {
+      var e = ENGINE, capWk = 16; // WebKit 16.7MP → 取 16 做安全整數
+      if (e.mobile) {
+        if (e.mem && e.mem <= 4) return { name: "C-", decodeMP: 8,  exportMP: 8,  webkit: e.webkit };
+        return                          { name: "C",  decodeMP: 12, exportMP: 12, webkit: e.webkit };
+      }
+      if (e.webkit) return             { name: "S",  decodeMP: capWk, exportMP: capWk, webkit: true };
+      if (e.chromium || e.firefox) {
+        // mem 未知（桌面 Firefox 冇 deviceMemory）→ 當 A，同 v10.12 的 DL_MAX_UNCAPPED 行為一致
+        if (e.mem && e.mem < 8) return { name: "B",  decodeMP: 33, exportMP: 24, webkit: false };
+        return                          { name: "A",  decodeMP: 64, exportMP: 0,  webkit: false }; // 0 = 不封頂
+      }
+      return                            { name: "B",  decodeMP: 16, exportMP: 16, webkit: false }; // 未知引擎保守
+    })();
+    // v10.12 遺留介面：由分級導出，唔再自己判斷一次（單一真相來源）
+    var DL_MAX_UNCAPPED = DEV_TIER.exportMP === 0;
+    function dlTierDims(t) {
+      // v10.12：最高畫質按裝置分流——桌面 Chromium／Gecko 解鎖全解像（原圖有幾大
+      // 出幾大）；任何 WebKit／手機一律原圖尺寸封頂 16MP（v10.9 已驗證設計）。
+      // 手機高清維持最長邊 ≤2400、JPEG 0.95。16MP 封頂唔拆——無封頂 32.9MP
+      // 曾經令 iOS jetsam 殺頁。q 喺導出嗰陣揀（mobile 0.95／max 1.0）。
+      if (t === "max") {
+        if (DL_MAX_UNCAPPED) return { tw: fullW, th: fullH, scaled: false };
+        var capMP = DEV_TIER.exportMP || 16; // A 級為 0 → 走上面的不封頂分支，這裡只在 B/C 生效
+        var scM = Math.min(1, Math.sqrt(capMP * 1e6 / Math.max(1, fullW * fullH)));
+        var twM = Math.max(1, Math.round(fullW * scM));
+        var thM = Math.max(1, Math.round(fullH * scM));
+        return { tw: twM, th: thM, scaled: (twM !== fullW || thM !== fullH) };
+      }
+      var sc = Math.min(1, 2400 / Math.max(fullW, fullH));
+      var tw = Math.max(1, Math.round(fullW * sc));
+      var th = Math.max(1, Math.round(fullH * sc));
+      return { tw: tw, th: th, scaled: (tw !== fullW || th !== fullH) };
+    }
+    // v10.12：導出選項顯示呢張相實際會出嘅尺寸＋呢部機嘅上限，唔好令用戶撳錯
+    function updateDlTierNotes() {
+      var m = $("dlMobileNote"), x = $("dlMaxNote");
+      if (!m || !x) return;
+      var capNote = DL_MAX_UNCAPPED
+        ? "呢部機可出全解像"
+        : "呢部機上限 " + DEV_TIER.exportMP + "MP";
+      if (!fullW) {
+        m.textContent = "最長邊 2400px・JPEG 0.95";
+        x.textContent = "原圖解像・JPEG 1.0（" + capNote + "）";
+        return;
+      }
+      var dm = dlTierDims("mobile"), dx = dlTierDims("max");
+      m.textContent = "最長邊 2400px → " + dm.tw + "×" + dm.th + "・JPEG 0.95";
+      x.textContent = "原圖解像 → " + dx.tw + "×" + dx.th + "・JPEG 1.0（" + capNote + "）";
+    }
+    /* ---------- 分條小工具 ---------- */
+    // 由來源畫布抽目標尺寸 [ey0,ey1) 行做細畫布（比例映射，blend/合併共用）
+    function dlStripCanvas(src, tw, th, ey0, ey1) {
+      var c = document.createElement("canvas");
+      c.width = tw; c.height = ey1 - ey0;
+      var ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      var sy = ey0 * src.height / th, sh2 = (ey1 - ey0) * src.height / th;
+      ctx.drawImage(src, 0, sy, src.width, sh2, 0, 0, tw, ey1 - ey0);
+      return c;
+    }
+    function dlBaseStrip(pp, tw, th, ey0, ey1) {
+      if (rawMode && rawStore) {
+        var c = document.createElement("canvas");
+        c.width = tw; c.height = ey1 - ey0;
+        c.getContext("2d").putImageData(developRawSampledRows(pp._rawEv, tw, th, ey0, ey1 - ey0), 0, 0);
+        return c;
+      }
+      return dlStripCanvas(origFull, tw, th, ey0, ey1);
+    }
+    /* ---------- 分條色度合併（數學同 buildChromaAiPv 逐點對應） ---------- */    function dlMergeCore(aiD, lumaD, tw, rows) {
+      var n = tw * rows;
+      var Y = new Float32Array(n), cbR = new Float32Array(n), crR = new Float32Array(n);
+      var i, r1, g1, b1, r2, g2, b2;
+      for (i = 0; i < n; i++) {
+        r1 = lumaD[i * 4] / 255; g1 = lumaD[i * 4 + 1] / 255; b1 = lumaD[i * 4 + 2] / 255;
+        r2 = aiD[i * 4] / 255; g2 = aiD[i * 4 + 1] / 255; b2 = aiD[i * 4 + 2] / 255;
+        Y[i] = 0.299 * r1 + 0.587 * g1 + 0.114 * b1;
+        cbR[i] = -0.168736 * r2 - 0.331264 * g2 + 0.5 * b2 + 0.5;
+        crR[i] = 0.5 * r2 - 0.418688 * g2 - 0.081312 * b2 + 0.5;
+      }
+      var cbS = new Float32Array(n), crS = new Float32Array(n), ws = new Float32Array(n);
+      var gr = 2, sigma = 0.08, sg2 = 2 * sigma * sigma;
+      var dx, dy, x, y, xx, yy, idx, o, dY, wt;
+      for (dy = -gr; dy <= gr; dy++) {
+        for (dx = -gr; dx <= gr; dx++) {
+          for (y = 0; y < rows; y++) {
+            yy = y + dy; if (yy < 0) yy = 0; if (yy >= rows) yy = rows - 1;
+            for (x = 0; x < tw; x++) {
+              xx = x + dx; if (xx < 0) xx = 0; if (xx >= tw) xx = tw - 1;
+              idx = yy * tw + xx; o = y * tw + x;
+              dY = Y[idx] - Y[o];
+              wt = Math.exp(-(dY * dY) / sg2);
+              cbS[o] += cbR[idx] * wt; crS[o] += crR[idx] * wt; ws[o] += wt;
+            }
+          }
+        }
+      }
+      for (i = 0; i < n; i++) { cbS[i] /= ws[i]; crS[i] /= ws[i]; }
+      return { Y: Y, cbS: cbS, crS: crS };
+    }
+    // v11.0 F-02: 與預覽同一套公式——單遍統計（唔再「增益後第二遍」），
+    // lift 由原始均值計；增益／提亮的淡出在 dlMergeStrip 逐像素套用。
+    async function dlMergeGains(pp, tw, th, progress, shouldCancel) {
+      var n = tw * th;
+      var sumR = 0, sumG = 0, sumB = 0;
+      for (var y0 = 0; y0 < th; y0 += DL_STRIP) {
+        var y1 = Math.min(th, y0 + DL_STRIP);
+        var ey0 = Math.max(0, y0 - DL_HALO), ey1 = Math.min(th, y1 + DL_HALO);
+        var rows = ey1 - ey0;
+        var baseC = dlBaseStrip(pp, tw, th, ey0, ey1);
+        var aiC = dlStripCanvas(aiRawOut, tw, th, ey0, ey1);
+        var lumaD = baseC.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, tw, rows).data;
+        var aiD = aiC.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, tw, rows).data;
+        var core = dlMergeCore(aiD, lumaD, tw, rows);
+        var kTop = y0 - ey0, kBot = kTop + (y1 - y0);
+        for (var yy2 = kTop; yy2 < kBot; yy2++) {
+          for (var xx2 = 0; xx2 < tw; xx2++) {
+            var i = yy2 * tw + xx2;
+            var Yv = core.Y[i], cb = core.cbS[i], cr = core.crS[i];
+            var rr = Yv + 1.402 * (cr - 0.5);
+            var gg = Yv - 0.344136 * (cb - 0.5) - 0.714136 * (cr - 0.5);
+            var bb = Yv + 1.772 * (cb - 0.5);
+            sumR += Math.min(1, Math.max(0, rr));
+            sumG += Math.min(1, Math.max(0, gg));
+            sumB += Math.min(1, Math.max(0, bb));
+          }
+        }
+        if (progress) progress("準備顏色層");
+        await dlNextFrame();
+        if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
+      }
+      var rg = sumR / Math.max(sumG, 1e-6), bg = sumB / Math.max(sumG, 1e-6);
+      var rGain = Math.min(2.4, Math.max(0.75, 0.76 / rg));
+      var bGain = Math.min(1.35, Math.max(0.55, 1.12 / bg));
+      // v11.0 r3: 與預覽同一 lift 基準（增益後均值）
+      var avgR = sumR / Math.max(n, 1), avgG = sumG / Math.max(n, 1), avgB = sumB / Math.max(n, 1);
+      var meanY2 = (0.299 * avgR * rGain + 0.587 * avgG + 0.114 * avgB * bGain) * 255;
+      var lift = (meanY2 > 0 && meanY2 < 115) ? Math.min(1.5, 115 / meanY2) : 1;
+      if (lift < 1.01) lift = 1;
+      return { rGain: rGain, bGain: bGain, lift: lift };
+    }
+    function dlMergeStrip(aiD, lumaD, tw, rows, gains) {
+      var core = dlMergeCore(aiD, lumaD, tw, rows);
+      var out = new ImageData(tw, rows), px = out.data;
+      var doGain = (Math.abs(gains.rGain - 1) > 0.001 || Math.abs(gains.bGain - 1) > 0.001 || gains.lift > 1.001);
+      for (var i = 0; i < tw * rows; i++) {
+        var Yv = core.Y[i], cb = core.cbS[i], cr = core.crS[i];
+        var rr = Yv + 1.402 * (cr - 0.5);
+        var gg = Yv - 0.344136 * (cb - 0.5) - 0.714136 * (cr - 0.5);
+        var bb = Yv + 1.772 * (cb - 0.5);
+        rr = Math.min(1, Math.max(0, rr)); gg = Math.min(1, Math.max(0, gg)); bb = Math.min(1, Math.max(0, bb));
+        if (doGain) {
+          if (OPT.highlightProtect) {
+            // 高光加權：同預覽逐像素一致，避免「所見非所得」
+            var wG = 1 - smoothstep(0.55, 0.90, Math.max(rr, bb));
+            var y0v = 0.299 * rr + 0.587 * gg + 0.114 * bb;
+            var wL = 1 - smoothstep(0.50, 0.85, y0v);
+            // 同預覽：只淡出放大方向，壓低方向（去藍）全段生效
+            rr = rr * (gains.rGain >= 1 ? (1 + (gains.rGain - 1) * wG) : gains.rGain) * (1 + (gains.lift - 1) * wL);
+            gg = gg * (1 + (gains.lift - 1) * wL);
+            bb = bb * (gains.bGain >= 1 ? (1 + (gains.bGain - 1) * wG) : gains.bGain) * (1 + (gains.lift - 1) * wL);
+          } else {
+            rr *= gains.rGain * gains.lift; gg *= gains.lift; bb *= gains.bGain * gains.lift;
+          }
+        }
+        px[i * 4] = Math.min(255, Math.round(rr * 255));
+        px[i * 4 + 1] = Math.min(255, Math.round(gg * 255));
+        px[i * 4 + 2] = Math.min(255, Math.round(bb * 255));
+        px[i * 4 + 3] = 255;
+      }
+      return out;
+    }
+    /* ---------- 分條主流程：blend＋皮膚＋基本＋顏色＋細節＋效果，逐段入成品畫布 ---------- */
+    async function dlBuildStriped(tw, th, pp, progress, shouldCancel) {
+      if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
+      var out = document.createElement("canvas");
+      out.width = tw; out.height = th;
+      var octx = out.getContext("2d", { willReadFrequently: true });
+      if (!octx) throw new Error("開唔到出圖畫布");
+      pp._rawEv = pp.exposure;
+      // 皮膚遮罩來源：同 v10.8 一致（預覽 base 上計一次，逐段重採樣）
+      var dSkin = null, dMaskSrc = null;
+      if (lastBasePv) {
+        if (skinOn && !skinAutoOff) dSkin = getSkin(lastBasePv, pvW, pvH, pp.aiK);
+        if (dSkin) {
+          dMaskSrc = { mask: dSkin.mask, mw: dSkin.mw, mh: dSkin.mh };
+        } else if (pp.whiten > 0 || pp.smoothSkin > 0) {
+          var dEm = effectiveSkinMask(lastBasePv, pvW, pvH, pp.aiK);
+          if (dEm) dMaskSrc = { mask: dEm.mask, mw: pvW, mh: pvH };
+        }
+      }
+      var skinStrength = parseInt($("skinStrength").value, 10) / 100;
+      // AI 色度合併層：同 v10.8 一致——合併最多喺約 12.5MP 內做（再大就
+      // 縮細合併再放大，色度屬低頻）；但改用分條計，唔開全尺寸中間陣列。
+      // 先逐段統計增益，再逐段砌好成張合併層（失敗就跌返 aiFull 直用）。
+      var useMerge = !!(aiRawOut && pp.aiK > 0), gains = null, mergedC = null;
+      if (useMerge) {
+        try {
+          var mSc = Math.min(1, Math.sqrt(12500000 / (tw * th)));
+          var mw2 = Math.max(8, Math.round(tw * mSc)), mh2 = Math.max(8, Math.round(th * mSc));
+          gains = await dlMergeGains(pp, mw2, mh2, progress, shouldCancel);
+          mergedC = document.createElement("canvas");
+          mergedC.width = mw2; mergedC.height = mh2;
+          var mctx = mergedC.getContext("2d", { willReadFrequently: true });
+          for (var my0 = 0; my0 < mh2; my0 += DL_STRIP) {
+            var my1 = Math.min(mh2, my0 + DL_STRIP);
+            var mey0 = Math.max(0, my0 - DL_HALO), mey1 = Math.min(mh2, my1 + DL_HALO);
+            var mrows = mey1 - mey0;
+            var mBase = dlBaseStrip(pp, mw2, mh2, mey0, mey1);
+            var mLuma = mBase.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, mw2, mrows).data;
+            var mAiC = dlStripCanvas(aiRawOut, mw2, mh2, mey0, mey1);
+            var mAiD = mAiC.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, mw2, mrows).data;
+            mctx.putImageData(dlMergeStrip(mAiD, mLuma, mw2, mrows, gains), 0, mey0, 0, my0 - mey0, mw2, my1 - my0);
+            if (progress) progress("砌合併層 " + Math.min(mh2, my1) + "/" + mh2 + " 行");
+            await dlNextFrame();
+            if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
+          }
+        } catch (eG) { if (eG && eG.message === "dl-cancelled") throw eG; useMerge = false; gains = null; mergedC = null; }
+      }
+      var blendC = document.createElement("canvas");
+      var bctx = blendC.getContext("2d", { willReadFrequently: true });
+      var total = Math.ceil(th / DL_STRIP), done = 0;
+      for (var y0 = 0; y0 < th; y0 += DL_STRIP) {
+        var y1 = Math.min(th, y0 + DL_STRIP);
+        var ey0 = Math.max(0, y0 - DL_HALO), ey1 = Math.min(th, y1 + DL_HALO);
+        var rows = ey1 - ey0;
+        var baseC = dlBaseStrip(pp, tw, th, ey0, ey1);
+        var aiC = null;
+        if (pp.aiK > 0 && useMerge && mergedC) {
+          aiC = dlStripCanvas(mergedC, tw, th, ey0, ey1);
+        } else if (pp.aiK > 0 && aiFull) {
+          aiC = dlStripCanvas(aiFull, tw, th, ey0, ey1);
+        }
+        blendC.width = tw; blendC.height = rows;
+        var imgData = blendData(baseC, aiC, tw, rows, pp.aiK, bctx);
+        if (dSkin) applySkin(imgData, dSkin, skinStrength, ey0, th);
+        if (dMaskSrc && (pp.whiten > 0 || pp.smoothSkin > 0)) {
+          var mStrip = resampleMaskRows(dMaskSrc.mask, dMaskSrc.mw, dMaskSrc.mh, tw, th, ey0, rows);
+          if (pp.whiten > 0) applyWhiten(imgData, mStrip, pp.whiten);
+          if (pp.smoothSkin > 0) applySmooth(imgData, mStrip, pp.smoothSkin);
+        }
+        applyBasic(imgData, pp);
+        applyColor(imgData, pp);
+        applyDetail(imgData, pp);
+        applyEffects(imgData, pp, ey0, th);
+        octx.putImageData(imgData, 0, ey0, 0, y0 - ey0, tw, y1 - y0);
+        done++;
+        if (progress) progress("第 " + done + "/" + total + " 段");
+        await dlNextFrame();
+        if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
+      }
+      return out;
+    }
+    /* ---------- 緩存預備（手機高清級） ---------- */
+    var dlCache = { key: "", canvas: null, promise: null, tier: "" };
+    /* v11.0: 換圖前**顯式**釋放上一張的大畫布。
+       實測真因（Vic-2 診斷 + 本機三分變體）：只把 rawFullCanvas 設成 null，
+       瀏覽器唔會即時回收 backing store（32.9MP = 132MB），下一張 RAW 解碼時
+       要同呢啲未回收記憶體爭 → rAF 被拖到 700–900ms、首次 paint 7–11s。
+       必須 `width = 0` 才會立即釋放。三分變體：A 7050ms / B（只停背景緩存）11273ms
+       / C（+顯式釋放）383ms。 */
+    function releaseHeavyBuffers() {
+      try { if (rawFullCanvas) { rawFullCanvas.width = 0; rawFullCanvas.height = 0; } } catch (e0) {}
+      rawFullCanvas = null; rawStore = null; rawMeta = null;
+      try { if (origFull) { origFull.width = 0; origFull.height = 0; } } catch (e1) {}
+      try { if (aiFull) { aiFull.width = 0; aiFull.height = 0; } } catch (e2) {}
+      aiFull = null; aiRawOut = null;
+      // aiPv / lastBasePv 係預覽尺寸（幾 MB），刻意唔釋放：排隊中嘅 render 仍可能讀佢哋
+      fastReady = false; fastW = 0; fastH = 0;
+    }
+    var dlIdleTimer = null;
+    function dlCacheKey(tw, th, pp) {
+      var wbS = wb ? (wb.r + "," + wb.g + "," + wb.b) : "";
+      return [photoSeq, tw + "x" + th, JSON.stringify(pp),
+        $("skinStrength") ? $("skinStrength").value : "",
+        skinOn ? 1 : 0, skinAutoOff ? 1 : 0, wbS,
+        skinCacheKey, gateMaskKey, personSeq, aiPvEv || ""].join("|");
+    }
+    function dlCacheDrop() {
+      if (typeof dlCache === "undefined" || !dlCache) return;
+      if (dlCache.canvas) { try { dlCache.canvas.width = 0; dlCache.canvas.height = 0; } catch (e) {} }
+      dlCache.key = ""; dlCache.canvas = null; dlCache.promise = null; dlCache.tier = "";
+      if (dlIdleTimer) { clearTimeout(dlIdleTimer); dlIdleTimer = null; }
+    }
+    function dlScheduleIdleCache() {
+      if (dlIdleTimer) clearTimeout(dlIdleTimer);
+      if (!origImg && !rawMode) return;
+      dlIdleTimer = setTimeout(function () {
+        dlIdleTimer = null;
+        if (dlBusy) return;
+        if (window.requestIdleCallback) {
+          requestIdleCallback(function () { dlCacheEnsure(); }, { timeout: 2500 });
+        } else { dlCacheEnsure(); }
+      }, 1500);
+    }
+    function dlCacheEnsure() {
+      if (dlBusy || (!origImg && !rawMode)) return;
+      var dims = dlTierDims("mobile");
+      var pp = getParams();
+      var key = dlCacheKey(dims.tw, dims.th, pp);
+      if (dlCache.key === key && (dlCache.canvas || dlCache.promise)) return;
+      /* v11.2：背景 build 可取消——新 key（新滑桿狀態）或者最高畫質導出開始咗，就喺下一段邊界停低，
+         唔好再同前景導出爭主線程。手機級導出等緊呢個 build 嗰陣唔取消（佢會直接用）。 */
+      /* v11.2 修正：dlCache.key 必須喺呼叫 dlBuildStriped 之前賦值——build 入口嘅取消檢查係同步執行，
+         若賦值喺呼叫之後，入口嗰陣 dlCache.key 仲係舊值，predicate 永遠判 true，新 key 嘅第一個 build 即死。 */
+      dlCache.key = key; dlCache.canvas = null; dlCache.promise = null; dlCache.tier = "mobile";
+      var promise = dlBuildStriped(dims.tw, dims.th, pp, null, function () {
+        return dlCache.key !== key || (dlBusy && dlTier() === "max");
+      }).then(function (cv) {
+        if (dlCache.key === key && dlCache.promise === promise) {
+          dlCache.canvas = cv; dlCache.promise = null;
+        } else {
+          try { cv.width = 0; cv.height = 0; } catch (e) {}
+        }
+        return cv;
+      }).catch(function () {
+        if (dlCache.key === key) dlCache.promise = null;
+        return null;
+      });
+      dlCache.promise = promise;
+    }
+    /* ---------- 導出期間暫放大畫布（完咗重建） ---------- */
+    function dlReleaseBig() {
+      var rel = { ai: false, raw: false };
+      try {
+        if (aiFull && aiRawOut) { aiFull.width = 0; aiFull.height = 0; rel.ai = true; }
+        if (rawMode && rawStore) {
+          if (origFull) { origFull.width = 0; origFull.height = 0; }
+          if (rawFullCanvas) { rawFullCanvas.width = 0; rawFullCanvas.height = 0; }
+          rel.raw = true;
+        }
+      } catch (e) {}
+      return rel;
+    }
+    function dlRebuildBig(rel) {
+      try {
+        if (rel.ai && aiRawOut && aiFull) {
+          aiFull.width = fullW; aiFull.height = fullH;
+          var afctx = aiFull.getContext("2d");
+          afctx.imageSmoothingEnabled = true; afctx.imageSmoothingQuality = "high";
+          afctx.drawImage(aiRawOut, 0, 0, fullW, fullH);
+        }
+        if (rel.raw && rawStore) { developRawFull(0); requestRender(false); }
+      } catch (e) { /* 重建失敗唔好蓋過導出結果；換相會再重建 */ }
+    }
+    function dlSetLock(on) {
+      dlBusy = on;
+      if (controls) {
+        controls.style.pointerEvents = on ? "none" : "";
+        controls.style.opacity = on ? "0.55" : "";
+      }
+      var radios = document.querySelectorAll('input[name="dlTier"]');
+      for (var i = 0; i < radios.length; i++) radios[i].disabled = on;
+    }
+    /* v11.2：導出進度顯示——寫入 dlText＋進度條（唔只係按鈕文字），等用戶喺結果區都睇到；
+       每秒更新已用時間，慢嗰陣都知佢郁緊唔係死咗。 */
+    var dlProgState = { label: "", pct: 0, t0: 0, timer: null };
+    function dlRenderProgress() {
+      var el = $("dlText"), bar = $("dlBar"), fill = $("dlBarFill");
+      if (!el) return;
+      var secs = Math.max(0, Math.round((Date.now() - dlProgState.t0) / 1000));
+      el.textContent = "⏳ " + dlProgState.label + "（已用 " + secs + " 秒）";
+      if (bar) bar.classList.remove("hidden");
+      if (fill) fill.style.width = Math.max(0, Math.min(100, dlProgState.pct)) + "%";
+    }
+    function dlProgressFromLabel(label) {
+      // 階段佔比（一段 build 約三份：增益統計 → 砌合併層 → 主循環）
+      var m;
+      if (label === "準備顏色層") return 15;
+      m = label.match(/^砌合併層 (\d+)\/(\d+) 行$/);
+      if (m) return 30 + 25 * (+m[1] / +m[2]);
+      m = label.match(/^第 (\d+)\/(\d+) 段$/);
+      if (m) return 55 + 45 * (+m[1] / +m[2]);
+      return null;
+    }
+    function dlStartProgress(tier) {
+      dlProgState.t0 = Date.now();
+      dlProgState.label = "導出緊（" + dlTierName(tier) + "）：準備緊…";
+      dlProgState.pct = 2;
+      var box = $("dlResult"), img = $("dlImg");
+      if (box) box.classList.remove("hidden");
+      if (img) img.classList.add("hidden");
+      if (dlProgState.timer) clearInterval(dlProgState.timer);
+      dlProgState.timer = setInterval(dlRenderProgress, 1000);
+      dlRenderProgress();
+    }
+    function dlStopProgress() {
+      if (dlProgState.timer) { clearInterval(dlProgState.timer); dlProgState.timer = null; }
+      var bar = $("dlBar");
+      if (bar) bar.classList.add("hidden");
+    }
+    /* ============ v11.0 F-04: EXIF 讀寫（只處理基礎標籤，無外部依賴） ============ */
+    function exifAscii(dv, off, cnt) {
+      var s = "", i;
+      for (i = 0; i < cnt; i++) { var c = dv.getUint8(off + i); if (!c) break; s += String.fromCharCode(c); }
+      return s.replace(/\0+$/, "").trim();
+    }
+    function exifReadTiff(dv, base) {
+      var out = {};
+      try {
+        var le = dv.getUint16(base) === 0x4949;
+        var rd16 = function (o) { return dv.getUint16(o, le); };
+        var rd32 = function (o) { return dv.getUint32(o, le); };
+        if (rd16(base + 2) !== 42) return out;
+        var ifd0 = base + rd32(base + 4);
+        var exifIfd = 0, n = rd16(ifd0), i, e, tag, type, cnt, valOff;
+        for (i = 0; i < n; i++) {
+          e = ifd0 + 2 + i * 12;
+          tag = rd16(e); type = rd16(e + 2); cnt = rd32(e + 4);
+          valOff = (type === 3 && cnt === 1) ? e + 8 : base + rd32(e + 8);
+          if (tag === 0x010F) out.make = exifAscii(dv, valOff, cnt);
+          else if (tag === 0x0110) out.model = exifAscii(dv, valOff, cnt);
+          else if (tag === 0x0132) out.dateTime = exifAscii(dv, valOff, cnt);
+          else if (tag === 0x0112) out.orient = (type === 3 && cnt === 1) ? rd16(e + 8) : 1; // v11.0: EXIF 方向
+          else if (tag === 0x8769) exifIfd = base + rd32(e + 8);
+        }
+        if (exifIfd) {
+          n = rd16(exifIfd);
+          for (i = 0; i < n; i++) {
+            e = exifIfd + 2 + i * 12;
+            tag = rd16(e); type = rd16(e + 2); cnt = rd32(e + 4);
+            if (tag === 0x829A || tag === 0x829D) {
+              var ro = base + rd32(e + 8);
+              var nm = rd32(ro), dn = rd32(ro + 4) || 1;
+              if (tag === 0x829A) out.exposure = [nm, dn]; else out.fnumber = [nm, dn];
+            } else if (tag === 0x8827) {
+              out.iso = (type === 3 && cnt === 1) ? rd16(e + 8) : rd32(base + rd32(e + 8));
+            } else if (tag === 0x9003 && !out.dateTime) {
+              out.dateTime = exifAscii(dv, base + rd32(e + 8), cnt);
+            }
+          }
+        }
+      } catch (err) {}
+      return out;
+    }
+    function exifParseBytes(u8) {
+      try {
+        var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+        if (u8[0] === 0xFF && u8[1] === 0xD8) { // JPEG：掃 APP1
+          var p = 2;
+          while (p + 4 < u8.length) {
+            if (u8[p] !== 0xFF) { p++; continue; }
+            var m = u8[p + 1];
+            if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { p += 2; continue; }
+            if (m === 0xDA) break; // SOS
+            var len = (u8[p + 2] << 8) | u8[p + 3];
+            if (m === 0xE1 && len >= 8 && u8[p + 4] === 0x45 && u8[p + 5] === 0x78 && u8[p + 6] === 0x69 && u8[p + 7] === 0x66) {
+              return exifReadTiff(dv, p + 10);
+            }
+            if (len < 2) break;
+            p += 2 + len;
+          }
+          return {};
+        }
+        // TIFF / ARW：本身就是 TIFF 容器
+        var le0 = dv.getUint16(0) === 0x4949;
+        if (dv.getUint16(2, le0) === 42) return exifReadTiff(dv, 0);
+      } catch (e) {}
+      return {};
+    }
+    function exifBuildApp1(m) {
+      if (!m) return null;
+      if (!m.dateTime) {
+        var d = new Date();
+        m = { make: m.make, model: m.model, iso: m.iso, exposure: m.exposure, fnumber: m.fnumber,
+          dateTime: d.getFullYear() + ":" + ("0" + (d.getMonth() + 1)).slice(-2) + ":" + ("0" + d.getDate()).slice(-2) +
+            " " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) + ":" + ("0" + d.getSeconds()).slice(-2) };
+      }
+      if (!m.make && !m.model) return null;
+      function enc(s) {
+        var a = [], i; s = String(s || "");
+        for (i = 0; i < s.length; i++) a.push(s.charCodeAt(i) & 0xFF);
+        a.push(0); return a;
+      }
+      var make = enc((m.make || "").slice(0, 60)); if (make.length % 2) make.push(0);
+      var model = enc((m.model || "").slice(0, 60)); if (model.length % 2) model.push(0);
+      var dt = enc((m.dateTime || "").slice(0, 19)); if (dt.length % 2) dt.push(0);
+      var ifd0Count = 4, ifd0Size = 2 + ifd0Count * 12 + 4;
+      var ifd0Off = 8, valStart = ifd0Off + ifd0Size;
+      var makeOff = valStart, modelOff = makeOff + make.length, dtOff = modelOff + model.length;
+      var exifOff = dtOff + dt.length; if (exifOff % 2) exifOff++;
+      var exifCount = 3, exifSize = 2 + exifCount * 12 + 4;
+      var exifVal = exifOff + exifSize; if (exifVal % 2) exifVal++;
+      var expOff = exifVal, fnoOff = expOff + 8;
+      var total = fnoOff + 8;
+      var buf = new ArrayBuffer(total), dv = new DataView(buf), u8 = new Uint8Array(buf), q;
+      dv.setUint16(0, 0x4949, true); dv.setUint16(2, 42, true); dv.setUint32(4, ifd0Off, true);
+      function ent(off, tag, type, cnt, val) {
+        dv.setUint16(off, tag, true); dv.setUint16(off + 2, type, true);
+        dv.setUint32(off + 4, cnt, true); dv.setUint32(off + 8, val, true);
+      }
+      dv.setUint16(ifd0Off, ifd0Count, true); q = ifd0Off + 2;
+      ent(q, 0x010F, 2, make.length, makeOff); q += 12;
+      ent(q, 0x0110, 2, model.length, modelOff); q += 12;
+      ent(q, 0x0132, 2, dt.length, dtOff); q += 12;
+      ent(q, 0x8769, 4, 1, exifOff); q += 12;
+      dv.setUint32(q, 0, true);
+      u8.set(make, makeOff); u8.set(model, modelOff); u8.set(dt, dtOff);
+      dv.setUint16(exifOff, exifCount, true); q = exifOff + 2;
+      ent(q, 0x829A, 5, 1, expOff); q += 12;
+      ent(q, 0x829D, 5, 1, fnoOff); q += 12;
+      dv.setUint16(q, 0x8827, true); dv.setUint16(q + 2, 3, true); dv.setUint32(q + 4, 1, true);
+      dv.setUint16(q + 8, (m.iso || 0) & 0xFFFF, true); dv.setUint16(q + 10, 0, true);
+      q += 12; dv.setUint32(q, 0, true);
+      var ex = m.exposure || [0, 1], fn = m.fnumber || [0, 1];
+      dv.setUint32(expOff, ex[0] || 0, true); dv.setUint32(expOff + 4, ex[1] || 1, true);
+      dv.setUint32(fnoOff, fn[0] || 0, true); dv.setUint32(fnoOff + 4, fn[1] || 1, true);
+      var payload = 6 + total;
+      var app1 = new Uint8Array(2 + 2 + payload);
+      app1[0] = 0xFF; app1[1] = 0xE1;
+      app1[2] = ((payload + 2) >> 8) & 0xFF; app1[3] = (payload + 2) & 0xFF;
+      app1[4] = 0x45; app1[5] = 0x78; app1[6] = 0x69; app1[7] = 0x66; app1[8] = 0; app1[9] = 0;
+      app1.set(u8, 10);
+      return app1;
+    }
+    async function exifInjectBlob(blob, meta) {
+      try {
+        if (!meta || (!meta.make && !meta.model)) return blob;
+        var u8 = new Uint8Array(await blob.arrayBuffer());
+        if (u8[0] !== 0xFF || u8[1] !== 0xD8) return blob;
+        var app1 = exifBuildApp1(meta);
+        if (!app1) return blob;
+        var out = new Uint8Array(2 + app1.length + u8.length - 2);
+        out[0] = 0xFF; out[1] = 0xD8;
+        out.set(app1, 2);
+        out.set(u8.subarray(2), 2 + app1.length);
+        return new Blob([out], { type: "image/jpeg" });
+      } catch (e) { return blob; }
+    }
+    function dlToBlob(canvas, q) {
+      return new Promise(function (res) {
+        try {
+          canvas.toBlob(function (b) {
+            if (!b) { res(null); return; }
+            // v11.0 F-04: 寫回基礎 EXIF（失敗就交原 blob，唔影響出圖）
+            exifInjectBlob(b, sourceExif).then(res, function () { res(b); });
+          }, "image/jpeg", q);
+        } catch (e) { res(null); }
+      });
+    }
+    var dlTierRadios = document.querySelectorAll('input[name="dlTier"]');
+    for (var dri = 0; dri < dlTierRadios.length; dri++) {
+      dlTierRadios[dri].addEventListener("change", function () {
+        $("downloadBtn").textContent = dlBtnLabel();
+      });
+    }
+    $("downloadBtn").addEventListener("click", async function () {
+      if ((!origImg && !rawMode) || dlBusy) return;
+      // Ray-2 P2：最後防線——origFull 已被清零時唔好出全黑圖
+      if (!origFull || origFull.width === 0 || origFull.height === 0) {
+        showError("影像尚未準備好（或者上一張載入失敗），請重新上載一次。");
+        return;
+      }
+      var btn = this;
+      var tier = dlTier();
+      var dims = dlTierDims(tier);
+      var tw = dims.tw, th = dims.th, scaled = dims.scaled;
+      var q = tier === "max" ? 1.0 : 0.95;
+      var qNote = tier === "max" ? "JPEG 最高畫質" : "JPEG 畫質 95（手機高清）";
+      btn.disabled = true;
+      dlSetLock(true);
+      clearError();
+      var dlBox = $("dlResult"), dlText = $("dlText"), dlImg = $("dlImg");
+      var rel = { ai: false, raw: false };
+      try {
+        var pp = getParams();
+        var out = null, fromCache = false;
+        dlStartProgress(tier);
+        await dlNextFrame(); // 等進度畫出嚟先開始重計，唔好第一段做完先見字
+        if (tier === "mobile") {
+          var key = dlCacheKey(tw, th, pp);
+          // v10.10：用緩存前核對級別一致（緩存只會係 mobile 級；max 級一律行分條管線即時計）
+          if (dlCache.key === key && dlCache.tier === tier && dlCache.canvas) {
+            out = dlCache.canvas; dlCache.canvas = null; fromCache = true;
+          } else if (dlCache.key === key && dlCache.tier === tier && dlCache.promise) {
+            btn.textContent = "⏳ 等緊背景預備完成…";
+            dlProgState.label = "等緊背景預備完成…"; dlProgState.pct = 5; dlRenderProgress();
+            var pc = await dlCache.promise;
+            if (pc && dlCacheKey(tw, th, getParams()) === key) { out = pc; fromCache = true; }
+          }
+        }
+        rel = dlReleaseBig();
+        if (!out) {
+          out = await dlBuildStriped(tw, th, pp, function (label) {
+            btn.textContent = "⏳ 導出緊（" + dlTierName(tier) + "）：" + label;
+            var pc = dlProgressFromLabel(label);
+            if (pc != null) dlProgState.pct = pc;
+            dlProgState.label = "導出緊（" + dlTierName(tier) + "）：" + label;
+            dlRenderProgress();
+          });
+        }
+        btn.textContent = "⏳ 編碼緊 JPG…";
+        dlProgState.label = "編碼緊 JPG…"; dlProgState.pct = 98; dlRenderProgress();
+        await dlNextFrame();
+        var blob = await dlToBlob(out, q);
+        if (!blob) {
+          // 編碼失敗（多數係尺寸/記憶體）：自動再降一級重試，唔好直接死
+          var tw2 = Math.max(1, Math.floor(tw * 0.7)), th2 = Math.max(1, Math.floor(th * 0.7));
+          scaled = true;
+          btn.textContent = "⏳ 出圖失敗，降至 " + tw2 + "×" + th2 + " 再試…";
+          dlProgState.label = "出圖失敗，降至 " + tw2 + "×" + th2 + " 再試…"; dlProgState.pct = 30; dlRenderProgress();
+          await dlNextFrame();
+          try { out.width = 0; out.height = 0; } catch (e) {}
+          out = await dlBuildStriped(tw2, th2, getParams(), null);
+          tw = tw2; th = th2; fromCache = false;
+          blob = await dlToBlob(out, q);
+        }
+        if (!blob) {
+          showError("產生下載圖失敗：相片太大，部機記憶體唔夠。試下揀「手機高清」級別，或者用細啲嘅相。");
+          try { out.width = 0; out.height = 0; } catch (e) {}
+          return;
+        }
+        var fname = currentFileBase + "_restored.jpg";
+        var sizeMB = (blob.size / 1048576).toFixed(1);
+        var dimNote = tw + "×" + th + ((tw !== fullW || th !== fullH) ? "（原圖 " + fullW + "×" + fullH + (tier === "max" ? "，已按 16MP 上限縮細" : "，已縮細至手機尺寸") + "）" : "（原尺寸）");
+        var metaNote = dlTierName(tier) + " · " + dimNote + " · " + qNote + " · " + sizeMB + " MB";
+        // 兜底圖：無論邊條出檔路成功與否，都顯示出圖俾用戶長按儲存
+        if (dlUrl) URL.revokeObjectURL(dlUrl);
+        dlUrl = URL.createObjectURL(blob);
+        dlImg.src = dlUrl;
+        dlImg.classList.remove("hidden");
+        dlBox.classList.remove("hidden");
+        try { out.width = 0; out.height = 0; } catch (e) {}
+        // 原生 iOS 路：直接寫入系統相簿（保留完整畫質與 EXIF）＋提供系統原生分享按鈕
+        var shareRow = $("nativeShareRow");
+        var shareBtn = $("nativeShareBtn");
+        if (shareRow) shareRow.classList.add("hidden");
+        if (window.__UW_NATIVE__ && window.__UW_NATIVE__.isNative) {
+          var nRes = await window.__UW_NATIVE__.exportPhoto(blob, fname);
+          if (shareRow && shareBtn && nRes && nRes.uri) {
+            shareRow.classList.remove("hidden");
+            shareBtn.onclick = function () { window.__UW_NATIVE__.shareLastExport(fname); };
+          }
+          if (nRes && nRes.saved && nRes.via === "photos") {
+            dlText.textContent = "✅ 已儲存至 iPhone 相簿：" + fname + "（" + metaNote + "）。你亦可點下方按鈕直接分享。";
+          } else if (nRes && nRes.saved && nRes.via === "share") {
+            dlText.textContent = "✅ 已透過系統分享處理：" + fname + "（" + metaNote + "）。若想一鍵直存相簿，請於「設定 → 照片」允許本 App 加入照片。";
+          } else {
+            dlText.textContent = "已完成還原（" + metaNote + "）。點上方「系統分享」按鈕可儲存或傳送相片；如曾拒絕相簿權限，可到 iPhone「設定 → 照片」重新開啟。";
+          }
+          dlBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          return;
+        }
+        // 第 1 路（網頁預覽兜底）：Web Share（iOS 分享表可直接「儲存影像」）
+        // v11.0 P0：**只准手機**走分享。桌面 Chrome（Windows）都有 navigator.share 且
+        // canShare({files}) 回 true → 真實點擊會彈系統分享視窗並卡住，永遠唔會下載。
+        // 之前測試全部用「程式化 click」（無使用者手勢 → share 立即 NotAllowedError →
+        // 落到 a.download），所以一路都測唔到。另加 8 秒超時兜底，唔會再卡死按鈕。
+        var shared = false, shareCancelled = false;
+        try {
+          var file = new File([blob], fname, { type: "image/jpeg" });
+          if (ENGINE.mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+            await Promise.race([
+              navigator.share({ files: [file] }),
+              new Promise(function (_, rej) {
+                setTimeout(function () { rej(new Error("share timeout")); }, 8000);
+              })
+            ]);
+            shared = true;
+          }
+        } catch (se) {
+          if (se && se.name === "AbortError") shareCancelled = true;
+          // 其他錯誤（手勢過期、超時、桌面不支援）→ 落下一路 a.download
+        }
+        if (shared) {
+          dlText.textContent = "✅ 完成：" + fname + "（" + metaNote + "）已透過分享儲存。下面係同一張圖，亦可長按儲存。";
+        } else if (shareCancelled) {
+          dlText.textContent = "已取消分享。下面係完成圖（" + metaNote + "），長按圖片 →「儲存影像」即可存相。";
+        } else {
+          // 第 2 路：傳統 a.download
+          var a = document.createElement("a");
+          a.href = dlUrl; a.download = fname;
+          document.body.appendChild(a); a.click(); a.remove();
+          dlText.textContent = "✅ 完成：" + fname + "（" + metaNote + "）已開始下載。如果冇自動下載，長按下面張圖 →「儲存影像」存相。";
+        }
+        dlBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } catch (e) {
+        showError("下載處理出錯：" + (e && e.message ? e.message : e) + "。試下揀「手機高清」級別再導出。");
+      } finally {
+        dlStopProgress();
+        dlRebuildBig(rel);
+        dlSetLock(false);
+        btn.disabled = false; btn.textContent = dlBtnLabel();
+      }
+    });
+
+    /* ============ 上傳事件 ============ */
+    dropzone.addEventListener("click", function () { fileInput.click(); });
+    dropzone.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+    });
+    fileInput.addEventListener("change", function () {
+      if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+      fileInput.value = "";
+    });
+    ["dragenter", "dragover"].forEach(function (ev) {
+      document.addEventListener(ev, function (e) { e.preventDefault(); dropzone.classList.add("drag"); });
+    });
+    ["dragleave", "drop"].forEach(function (ev) {
+      document.addEventListener(ev, function (e) { e.preventDefault(); dropzone.classList.remove("drag"); });
+    });
+    document.addEventListener("drop", function (e) {
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleFile(f);
+    });
+    document.addEventListener("paste", function (e) {
+      var items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf("image/") === 0) {
+          handleFile(items[i].getAsFile());
+          break;
+        }
+      }
+    });
+
+    /* ================================================================
+       v5: 專業調整面板 ＋ RAW 支援（v11.0 起只限 ARW / JPEG）
+       管線：RAW解碼 → AI還原 → 皮膚分區 → 基本 → 顏色 → 細節 → 效果 → 輸出
+       ================================================================ */
+
+    /* ---------- 數學小工具 ---------- */
+    function sstep(e0, e1, x) {
+      var t = (x - e0) / (e1 - e0);
+      t = t < 0 ? 0 : (t > 1 ? 1 : t);
+      return t * t * (3 - 2 * t);
+    }
+    function angDist(h, c) {
+      var d = Math.abs(h - c) % 360;
+      return d > 180 ? 360 - d : d;
+    }
+    function rgb2hsl(r, g, b) {
+      var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      var h = 0, s = 0, l = (mx + mn) / 2;
+      if (mx !== mn) {
+        var d = mx - mn;
+        s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+        if (mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+        else if (mx === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+      }
+      return [h, s, l];
+    }
+    function hue2rgb(p, q, t) {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    function hsl2rgb(h, s, l) {
+      h = ((h % 360) + 360) % 360 / 360;
+      var r, g, b;
+      if (s === 0) { r = g = b = l; }
+      else {
+        var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        var p = 2 * l - q;
+        r = hue2rgb(p, q, h + 1 / 3); g = hue2rgb(p, q, h); b = hue2rgb(p, q, h - 1 / 3);
+      }
+      return [r, g, b];
+    }
+    // 可分離 box blur（RGB，半徑 r），回傳 Float32Array
+    function boxBlurR(src, w, h, r) {
+      var n = w * h, tmp = new Float32Array(n * 3), out = new Float32Array(n * 3);
+      var x, y, c, lo, hi, acc, base;
+      // v10.4: sliding-window（running sum），每像素 O(1)；同舊版「跳過出界、cnt 用實際數」
+      // 語義一致（水平 pass 再垂直 pass）。舊版每像素 O(r)，清晰 r=8 時慢好多倍。
+      for (c = 0; c < 3; c++) {
+        for (y = 0; y < h; y++) {
+          base = y * w * 3 + c;
+          acc = 0; hi = Math.min(w - 1, r);
+          for (x = 0; x <= hi; x++) acc += src[base + x * 3];
+          for (x = 0; x < w; x++) {
+            lo = Math.max(0, x - r); hi = Math.min(w - 1, x + r);
+            tmp[base + x * 3] = acc / (hi - lo + 1);
+            if (x + r + 1 < w) acc += src[base + (x + r + 1) * 3];
+            if (x - r >= 0) acc -= src[base + (x - r) * 3];
+          }
+        }
+        for (x = 0; x < w; x++) {
+          base = x * 3 + c;
+          acc = 0; hi = Math.min(h - 1, r);
+          for (y = 0; y <= hi; y++) acc += tmp[base + y * w * 3];
+          for (y = 0; y < h; y++) {
+            lo = Math.max(0, y - r); hi = Math.min(h - 1, y + r);
+            out[base + y * w * 3] = acc / (hi - lo + 1);
+            if (y + r + 1 < h) acc += tmp[base + (y + r + 1) * w * 3];
+            if (y - r >= 0) acc -= tmp[base + (y - r) * w * 3];
+          }
+        }
+      }
+      return out;
+    }
+    // 單通道 box blur（v10.4: 同上，sliding-window）
+    function boxBlur1(src, w, h, r) {
+      var n = w * h, tmp = new Float32Array(n), out = new Float32Array(n);
+      var x, y, lo, hi, acc, base;
+      for (y = 0; y < h; y++) {
+        base = y * w;
+        acc = 0; hi = Math.min(w - 1, r);
+        for (x = 0; x <= hi; x++) acc += src[base + x];
+        for (x = 0; x < w; x++) {
+          lo = Math.max(0, x - r); hi = Math.min(w - 1, x + r);
+          tmp[base + x] = acc / (hi - lo + 1);
+          if (x + r + 1 < w) acc += src[base + x + r + 1];
+          if (x - r >= 0) acc -= src[base + x - r];
+        }
+      }
+      for (x = 0; x < w; x++) {
+        acc = 0; hi = Math.min(h - 1, r);
+        for (y = 0; y <= hi; y++) acc += tmp[y * w + x];
+        for (y = 0; y < h; y++) {
+          lo = Math.max(0, y - r); hi = Math.min(h - 1, y + r);
+          out[y * w + x] = acc / (hi - lo + 1);
+          if (y + r + 1 < h) acc += tmp[(y + r + 1) * w + x];
+          if (y - r >= 0) acc -= tmp[(y - r) * w + x];
+        }
+      }
+      return out;
+    }
+
+    /* ---------- v5 基本：曝光/對比/高光/陰影/白/黑/亮度 ---------- */
+    function applyBasic(imgData, p) {
+      var ev = p.rawMode ? 1 : Math.pow(2, p.exposure); // RAW：曝光已喺 develop 做
+      var cf = 1 + (p.contrast / 100) * 0.9;
+      var hlK = (p.highlights / 100) * 0.9, shK = (p.shadows / 100) * 0.9;
+      var whK = (p.whites / 100) * 0.32, blK = (p.blacks / 100) * 0.32;
+      var bg = 1 + p.bright;
+      if (ev === 1 && cf === 1 && !hlK && !shK && !whK && !blK && bg === 1) return imgData;
+      var d = imgData.data, i, r, g, b, l, hm, sm, wm, bm, f;
+      for (i = 0; i < d.length; i += 4) {
+        r = d[i] / 255 * ev; g = d[i + 1] / 255 * ev; b = d[i + 2] / 255 * ev;
+        r = 0.5 + (r - 0.5) * cf; g = 0.5 + (g - 0.5) * cf; b = 0.5 + (b - 0.5) * cf;
+        l = 0.299 * r + 0.587 * g + 0.114 * b;
+        hm = sstep(0.55, 0.95, l); sm = 1 - sstep(0.05, 0.45, l);
+        f = (1 + hlK * hm) * (1 + shK * sm);
+        r *= f; g *= f; b *= f;
+        wm = sstep(0.6, 1.0, l); bm = 1 - sstep(0.0, 0.4, l);
+        r += whK * wm; g += whK * wm; b += whK * wm;
+        r += blK * bm; g += blK * bm; b += blK * bm;
+        r *= bg; g *= bg; b *= bg;
+        d[i]     = Math.min(255, Math.max(0, r * 255));
+        d[i + 1] = Math.min(255, Math.max(0, g * 255));
+        d[i + 2] = Math.min(255, Math.max(0, b * 255));
+      }
+      return imgData;
+    }
+
+    /* ---------- v5 顏色：白平衡/色溫/色調/自然飽和/飽和/HSL/美白 ---------- */
+    var HSL_DEF = [
+      { c: 0,   hw: 36, id: "r" },
+      { c: 30,  hw: 36, id: "o" },
+      { c: 60,  hw: 36, id: "y" },
+      { c: 120, hw: 36, id: "g" },
+      { c: 180, hw: 36, id: "c" },
+      { c: 222, hw: 36, id: "b" },
+      { c: 270, hw: 36, id: "p" },
+      { c: 300, hw: 36, id: "m" }
+    ]; // v7: 8色，hw 加闊保證無死區，相鄰色重疊羽化
+    function applyColor(imgData, p) {
+      // v11.0 WP4: 亮部偏暖中性化——在色彩調整之前先收，避免暖增益再放大。
+      // 只針對「R 為最高通道且夠亮」的像素（水面粉紅、皮膚高光），中調藍水不動。
+      try {
+        if (OPT.highlightProtect) {
+          var _d = imgData.data;
+          for (var _i = 0; _i < _d.length; _i += 4) {
+            var _r = _d[_i], _g = _d[_i + 1], _b = _d[_i + 2];
+            if (_r > 170 && _r > _g && _r > _b) {
+              var _k = Math.min(1, (_r - 170) / 70) * 0.30;
+              var _t = (_g + _b) * 0.5;
+              _d[_i] = Math.max(0, Math.min(255, _r - (_r - _t) * _k * 0.5));
+            }
+          }
+        }
+      } catch (e) {}
+      var mR = (wb ? wb.r : 1) * (1 + 0.35 * p.temp);
+      var mG = (wb ? wb.g : 1) * (1 - 0.30 * p.tint);
+      var mB = (wb ? wb.b : 1) * (1 - 0.35 * p.temp);
+      var vib = p.vibrance / 100, satK = 1 + (p.saturation / 100) * 0.9;
+      var hslOn = false, hc = [], k;
+      for (k = 0; k < HSL_DEF.length; k++) {
+        var hsh = p["hsl_" + HSL_DEF[k].id + "_h"];
+        var hss = p["hsl_" + HSL_DEF[k].id + "_s"] / 100;
+        var hsl2 = p["hsl_" + HSL_DEF[k].id + "_l"] / 100;
+        if (hsh || hss || hsl2) hslOn = true;
+        hc.push({ def: HSL_DEF[k], h: hsh, s: hss, l: hsl2 });
+      }
+      var wht = p.whiten;
+      if (mR === 1 && mG === 1 && mB === 1 && !vib && satK === 1 && !hslOn) return imgData;
+      var d = imgData.data, i, r, g, b, avg, mx, mn, st, vb, j, wt, hsl, rgb;
+      for (i = 0; i < d.length; i += 4) {
+        r = d[i] / 255 * mR; g = d[i + 1] / 255 * mG; b = d[i + 2] / 255 * mB;
+        /* v10.7：自然飽和度改喺下面 HSL 段做（RGB 通道散開乘數會令高飽和像素
+           絕對升幅反而大過低飽和，同「提啞色」定義相反，實測 +0.178 vs +0.093） */
+        if (satK !== 1) {
+          avg = (r + g + b) / 3;
+          r = avg + (r - avg) * satK; g = avg + (g - avg) * satK; b = avg + (b - avg) * satK;
+        }
+        if (hslOn || vib !== 0) {
+          hsl = rgb2hsl(Math.min(1, Math.max(0, r)), Math.min(1, Math.max(0, g)), Math.min(1, Math.max(0, b)));
+          var hh = hsl[0], ss = hsl[1], ll = hsl[2];
+          if (vib !== 0) {
+            // v10.7 自然飽和：直接喺飽和度上做遞減曲線——低飽和加得多、高飽和加得少（絕對升幅都係）
+            if (vib > 0) ss += vib * 0.38 * (1 - ss) * (1 - ss);
+            else ss *= (1 + vib * 0.8);
+          }
+          if (hslOn) {
+            // v10.7 兩處修正：(1) 權重一律用原始色相計晒所有色帶（舊版喺迴圈入面改 hh，
+            // 後面色帶嘅權重用咗偏移後嘅色相計，色帶之間互相串擾）；
+            // (2) 羽化窗收窄（HSL_DEF hw 40→36、sstep 起點 0.55→0.30），壓低鄰色中心滲漏。
+            var hShift = 0, sMul = 1, lMul = 1;
+            for (j = 0; j < HSL_DEF.length; j++) {
+              wt = 1 - sstep(hc[j].def.hw * 0.30, hc[j].def.hw, angDist(hh, hc[j].def.c));
+              if (wt > 0) {
+                hShift += hc[j].h * wt;
+                sMul *= (1 + hc[j].s * wt);
+                lMul *= (1 + hc[j].l * wt);
+              }
+            }
+            hh += hShift; ss *= sMul; ll *= lMul;
+          }
+          ss = Math.min(1, Math.max(0, ss)); ll = Math.min(1, Math.max(0, ll));
+          rgb = hsl2rgb(hh, ss, ll); r = rgb[0]; g = rgb[1]; b = rgb[2];
+        }
+        /* v6: 舊啟發式美白已移除，改用 applyWhiten（皮膚 mask 版，喺管線呼叫） */
+        d[i]     = Math.min(255, Math.max(0, r * 255));
+        d[i + 1] = Math.min(255, Math.max(0, g * 255));
+        d[i + 2] = Math.min(255, Math.max(0, b * 255));
+      }
+      return imgData;
+    }
+
+    /* ---------- v5 細節：紋理/清晰度/銳利度/明度降噪/顏色降噪 ---------- */
+    function applyDetail(imgData, p) {
+      var tex = p.texture / 100, cla = p.clarity / 100, shp = p.sharpness / 100;
+      var dL = p.dnLum / 100, dC = p.dnCol / 100;
+      if (!tex && !cla && !shp && !dL && !dC) return imgData;
+      var w = imgData.width, h = imgData.height, d = imgData.data, n = w * h, i;
+      var f = new Float32Array(n * 3);
+      for (i = 0; i < n; i++) { f[i * 3] = d[i * 4]; f[i * 3 + 1] = d[i * 4 + 1]; f[i * 3 + 2] = d[i * 4 + 2]; }
+      var bT = null, bC = null, bS = null;
+      if (tex) bT = boxBlurR(f, w, h, 3);
+      if (cla) bC = boxBlurR(f, w, h, 8);
+      if (shp) bS = boxBlurR(f, w, h, Math.max(1, Math.round(p.sharpRadius * 2)));
+      var kT = tex * 0.5, kC = cla * 0.38, kS = shp * 0.85;
+      for (i = 0; i < n * 3; i++) {
+        var v = f[i];
+        if (tex) v += (f[i] - bT[i]) * kT;
+        if (cla) v += (f[i] - bC[i]) * kC;
+        if (shp) v += (f[i] - bS[i]) * kS;
+        f[i] = v;
+      }
+      if (dL > 0) { // 明度降噪：只郁 Y
+        var Y = new Float32Array(n), j;
+        for (j = 0; j < n; j++) Y[j] = 0.299 * f[j * 3] + 0.587 * f[j * 3 + 1] + 0.114 * f[j * 3 + 2];
+        var Yb = boxBlur1(Y, w, h, 2);
+        for (j = 0; j < n; j++) {
+          var dY = (Yb[j] - Y[j]) * dL;
+          f[j * 3] += dY; f[j * 3 + 1] += dY; f[j * 3 + 2] += dY;
+        }
+      }
+      if (dC > 0) { // 顏色降噪：luma 保留，chroma 向模糊版靠
+        var fb = boxBlurR(f, w, h, 4), j2;
+        for (j2 = 0; j2 < n; j2++) {
+          var r = f[j2 * 3], g = f[j2 * 3 + 1], b = f[j2 * 3 + 2];
+          var Yc = 0.299 * r + 0.587 * g + 0.114 * b;
+          var rb = fb[j2 * 3], gb = fb[j2 * 3 + 1], bb = fb[j2 * 3 + 2];
+          var Cc = (-0.168736 * r - 0.331264 * g + 0.5 * b), Rc = (0.5 * r - 0.418688 * g - 0.081312 * b);
+          var Cb = (-0.168736 * rb - 0.331264 * gb + 0.5 * bb), Rb = (0.5 * rb - 0.418688 * gb - 0.081312 * bb);
+          var Cb2 = Cc + (Cb - Cc) * dC, Cr2 = Rc + (Rb - Rc) * dC;
+          f[j2 * 3]     = Yc + 1.402 * Cr2;
+          f[j2 * 3 + 1] = Yc - 0.344136 * Cb2 - 0.714136 * Cr2;
+          f[j2 * 3 + 2] = Yc + 1.772 * Cb2;
+        }
+      }
+      for (i = 0; i < n; i++) {
+        d[i * 4]     = Math.min(255, Math.max(0, f[i * 3]));
+        d[i * 4 + 1] = Math.min(255, Math.max(0, f[i * 3 + 1]));
+        d[i * 4 + 2] = Math.min(255, Math.max(0, f[i * 3 + 2]));
+      }
+      return imgData;
+    }
+
+    /* ---------- v5 效果：暗角/顆粒 ---------- */
+    function applyEffects(imgData, p, yOff, fullH) {
+      var vig = p.vignette / 100, gr = p.grain / 100;
+      if (!vig && !gr) return imgData;
+      var w = imgData.width, h = imgData.height, d = imgData.data;
+      var yo = yOff || 0, fh = fullH || h; // v10.9: 分條導出傳入絕對行號，暗角/顆粒先同全圖一致
+      var x, y, i;
+      for (y = 0; y < h; y++) {
+        var dy = ((yo + y) / (fh - 1) - 0.5) * 2;
+        for (x = 0; x < w; x++) {
+          i = (y * w + x) * 4;
+          if (vig !== 0) {
+            var dx = (x / (w - 1) - 0.5) * 2;
+            var vm = sstep(0.35, 1.9, dx * dx + dy * dy);
+            // v10.7：暗角方向修正——正數 = 加暗角（四角變暗），負數 = 提亮四角。
+            // v10.6 寫反咗方向（實測 +100 令四角變光 +18.9 級）。
+            var fv = 1 - vig * 0.55 * vm;
+            d[i] *= fv; d[i + 1] *= fv; d[i + 2] *= fv;
+          }
+          if (gr !== 0) {
+            var hh = Math.sin(x * 12.9898 + (yo + y) * 78.233) * 43758.5453;
+            hh -= Math.floor(hh);
+            var nz = (hh - 0.5) * gr * 76;
+            d[i] += nz; d[i + 1] += nz; d[i + 2] += nz;
+          }
+        }
+      }
+      return imgData;
+    }
+
+    /* ---------- v5: 專業面板 UI 生成 ---------- */
+    var PRO_GROUPS = [
+      { title: "📷 基本", open: true, reset: "基本", rows: [
+        { id: "p_exposure", label: "曝光", min: -5, max: 5, step: 0.1, def: 0, suffix: "" },
+        { id: "p_contrast", label: "對比度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_highlights", label: "高光", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_shadows", label: "陰影", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_whites", label: "白色", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_blacks", label: "黑色", min: -100, max: 100, step: 1, def: 0, suffix: "" }
+      ]},
+      { title: "🎨 顏色", open: false, reset: "顏色", rows: [
+        { id: "p_vibrance", label: "自然飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_saturation", label: "飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_r_h", label: "紅・色相", min: -30, max: 30, step: 1, def: 0, suffix: "" },
+        { id: "hsl_r_s", label: "紅・飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_r_l", label: "紅・明度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_o_h", label: "橙・色相", min: -30, max: 30, step: 1, def: 0, suffix: "" },
+        { id: "hsl_o_s", label: "橙・飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_o_l", label: "橙・明度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_y_h", label: "黃・色相", min: -30, max: 30, step: 1, def: 0, suffix: "" },
+        { id: "hsl_y_s", label: "黃・飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_y_l", label: "黃・明度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_g_h", label: "綠・色相", min: -30, max: 30, step: 1, def: 0, suffix: "" },
+        { id: "hsl_g_s", label: "綠・飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_g_l", label: "綠・明度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_c_h", label: "青・色相", min: -30, max: 30, step: 1, def: 0, suffix: "" },
+        { id: "hsl_c_s", label: "青・飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_c_l", label: "青・明度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_b_h", label: "藍・色相", min: -30, max: 30, step: 1, def: 0, suffix: "" },
+        { id: "hsl_b_s", label: "藍・飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_b_l", label: "藍・明度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_p_h", label: "紫・色相", min: -30, max: 30, step: 1, def: 0, suffix: "" },
+        { id: "hsl_p_s", label: "紫・飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_p_l", label: "紫・明度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_m_h", label: "品紅・色相", min: -30, max: 30, step: 1, def: 0, suffix: "" },
+        { id: "hsl_m_s", label: "品紅・飽和度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "hsl_m_l", label: "品紅・明度", min: -100, max: 100, step: 1, def: 0, suffix: "" }
+      ]},
+      { title: "🔍 細節", open: false, reset: "細節", rows: [
+        { id: "p_texture", label: "紋理", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_clarity", label: "清晰度", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_sharp", label: "銳利度", min: 0, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_sharpR", label: "銳利半徑", min: 0.5, max: 3, step: 0.1, def: 1, suffix: "" },
+        { id: "p_dnLum", label: "明度降噪", min: 0, max: 100, step: 1, def: 0, suffix: "%" },
+        { id: "p_dnCol", label: "顏色降噪", min: 0, max: 100, step: 1, def: 0, suffix: "%" }
+      ]},
+      { title: "✨ 效果", open: false, reset: "效果", rows: [
+        { id: "p_vignette", label: "暗角", min: -100, max: 100, step: 1, def: 0, suffix: "" },
+        { id: "p_grain", label: "顆粒", min: 0, max: 100, step: 1, def: 0, suffix: "" }
+      ]}
+    ];
+    function el(tag, cls, html) {
+      var e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (html != null) e.innerHTML = html;
+      return e;
+    }
+    function buildProGroups() {
+      if (proBuilt) return; proBuilt = true;
+      /* P1-3(a)：面板生成完即刻按當刻銳利度（預設 0）同步半徑桿狀態 */
+      setTimeout(syncSharpR, 0);
+      var host = $("proGroups");
+      if (!host) return;
+      function mkRow(r) {
+        var row = el("div", "row");
+        var lab = el("label", null, r.label); lab.htmlFor = r.id;
+        var inp = document.createElement("input");
+        inp.type = "range"; inp.id = r.id;
+        inp.min = r.min; inp.max = r.max; inp.step = r.step; inp.value = r.def;
+        var val = el("span", "val", null); val.id = r.id + "Val";
+        row.appendChild(lab); row.appendChild(inp); row.appendChild(val);
+        bindSlider(inp, val, r.suffix || "");
+        return row;
+      }
+      // v11.1 WP5：24 條 HSL 滑桿收成 8 個色片，每片只顯示 3 條（色相/飽和/明度）
+      var HSL_COLORS = [
+        { k: "r", hex: "#e5484d", name: "紅" }, { k: "o", hex: "#f76b15", name: "橙" },
+        { k: "y", hex: "#f5d90a", name: "黃" }, { k: "g", hex: "#30a46c", name: "綠" },
+        { k: "c", hex: "#00a2c7", name: "青" }, { k: "b", hex: "#3b82f6", name: "藍" },
+        { k: "p", hex: "#8e4ec6", name: "紫" }, { k: "m", hex: "#d6409f", name: "品紅" }
+      ];
+      PRO_GROUPS.forEach(function (g) {
+        var det = el("details", "sel"); if (g.open) det.open = true;
+        det.appendChild(el("summary", null, g.title));
+        var body = el("div", "sel-body"); det.appendChild(body);
+        var hsl = {};
+        g.rows.forEach(function (r) {
+          if (/^hsl_/.test(r.id)) { hsl[r.id] = mkRow(r); }
+          else { body.appendChild(mkRow(r)); }
+        });
+        if (Object.keys(hsl).length) {
+          var chips = el("div", "hsl-chips");
+          var panes = el("div", "hsl-panes");
+          var btns = [];
+          var select = function (k) {
+            btns.forEach(function (x) {
+              x.setAttribute("aria-pressed", x.getAttribute("data-k") === k ? "true" : "false");
+            });
+            Array.prototype.forEach.call(panes.children, function (p) {
+              p.classList.toggle("hidden", p.getAttribute("data-k") !== k);
+            });
+          };
+          HSL_COLORS.forEach(function (c) {
+            var chip = document.createElement("button");
+            chip.type = "button"; chip.className = "hsl-chip";
+            chip.setAttribute("data-k", c.k);
+            chip.setAttribute("aria-label", "調整 " + c.name + " 色");
+            chip.setAttribute("aria-pressed", "false");
+            chip.style.setProperty("--chip", c.hex);
+            chip.addEventListener("click", function () { select(c.k); });
+            btns.push(chip); chips.appendChild(chip);
+            var pane = el("div", "hsl-pane hidden");
+            pane.setAttribute("data-k", c.k);
+            ["h", "s", "l"].forEach(function (t) {
+              var row = hsl["hsl_" + c.k + "_" + t];
+              if (row) pane.appendChild(row);
+            });
+            panes.appendChild(pane);
+          });
+          body.appendChild(chips); body.appendChild(panes);
+          select("r");
+        }
+        var br = el("div", "btnrow");
+        var rb = el("button", "btn", "↺ 重設" + g.reset);
+        rb.type = "button";
+        (function (rows) {
+          rb.addEventListener("click", function () {
+            rows.forEach(function (r) {
+              var e = $(r.id);
+              if (e) { e.value = r.def; e.dispatchEvent(new Event("input")); }
+            });
+            requestRender();
+          });
+        })(g.rows);
+        br.appendChild(rb); body.appendChild(br);
+        host.appendChild(det);
+      });
+    }
+    function resetProSliders() {
+      PRO_GROUPS.forEach(function (g) {
+        g.rows.forEach(function (r) {
+          var e = $(r.id);
+          if (e) { e.value = r.def; e.dispatchEvent(new Event("input")); }
+        });
+      });
+      syncSharpR(); /* P1-3(a)：重設後銳利度返 0，半徑桿要跟住變灰 */
+    }
+    /* P1-3(a)（Stage 1 步驟 1）：p_sharp=0 嗰陣 p_sharpR 係真死（0 像素變），
+       將佢 disabled（CSS input[type="range"]:disabled 規則已有現成）；銳利＞0 嗰陣恢復。
+       只改 UI 狀態，唔郁任何桿嘅數值邏輯。 */
+    function syncSharpR() {
+      var s = $("p_sharp"), r = $("p_sharpR");
+      if (!s || !r) return;
+      var dead = (parseFloat(s.value) || 0) <= 0;
+      r.disabled = dead;
+      r.title = dead ? "銳利度為 0 時，半徑唔起作用" : "";
+    }
+
+    /* ---------- v5: RAW 解碼（v11.0 起只支援 ARW，TIFF 已移除） ---------- */
+    function isRawFile(name) {
+      return /\.(cr2|cr3|nef|nrw|arw|srf|sr2|dng|orf|rw2|raf|pef|srw|rwl|3fr|fff|iiq|x3f|mrw|crw|erf|kdc|dcr|mos)$/i.test(name || "");
+    }
+    function loadScriptOnce(src) {
+      if (loadScriptOnce.cache[src]) return loadScriptOnce.cache[src];
+      var pr = new Promise(function (res, rej) {
+        var s = document.createElement("script");
+        s.src = src; s.crossOrigin = "anonymous";
+        s.onload = function () { res(); }; s.onerror = function () { rej(new Error("載入 " + src + " 失敗")); };
+        document.head.appendChild(s);
+      });
+      loadScriptOnce.cache[src] = pr;
+      return pr;
+    }
+    loadScriptOnce.cache = {};
+    /* P1-1（Stage 1 步驟 1）：rawMeta.model／rawNote 係檔案內容（將來由 EXIF 填入），
+       一律用 textContent 拼，唔用 innerHTML，免得儲存型 XSS。顯示內容同之前一模一樣。 */
+    function updateRawBadge() {
+      var badge = $("rawBadge");
+      if (!badge) return;
+      while (badge.firstChild) badge.removeChild(badge.firstChild);
+      if (rawMode && rawStore) {
+        var mp = (rawStore.w * rawStore.h / 1e6).toFixed(1);
+        var via = (typeof rawVia !== "undefined" && rawVia) ? rawVia : "16-bit RAW";
+        badge.appendChild(document.createTextNode("📷 RAW 解碼（" + via + "）" +
+          (rawMeta && rawMeta.model ? " · " + rawMeta.model : "") +
+          " · " + rawStore.w + "×" + rawStore.h + "（" + mp + "MP）"));
+        if (typeof rawNote !== "undefined" && rawNote) {
+          badge.appendChild(document.createElement("br"));
+          var nSmall = document.createElement("small");
+          nSmall.textContent = "⚠️ " + rawNote;
+          badge.appendChild(nSmall);
+        }
+        badge.appendChild(document.createElement("br"));
+        var eSmall = document.createElement("small");
+        eSmall.textContent = "曝光桿會由線性數據重新開發；對比原圖固定用曝光 0 版本，任何調整都唔會郁到佢。";
+        badge.appendChild(eSmall);
+        badge.classList.remove("hidden");
+      } else { badge.classList.add("hidden"); }
+    }
+    // 由 16-bit Float32 開發做 ImageData（dw×dh），ev = 曝光 EV
+    function developRawSampled(ev, dw, dh) {
+      return developRawSampledRows(ev, dw, dh, 0, Math.max(1, dh | 0));
+    }
+    // v10.9: 只開發 [y0, y0+rows) 行（採樣公式同全圖版逐點一致），分條導出用
+    function developRawSampledRows(ev, dw, dh, y0, rows) {
+      dw = Math.max(1, dw | 0); dh = Math.max(1, dh | 0);
+      var sw = rawStore.w, sh = rawStore.h, sd = rawStore.u16;
+      var inv = 1 / (rawStore.max || 65535);   // v11.1：0..65535 → 0..1，喺取樣時才算
+      var gain = Math.pow(2, ev);
+      var out = new ImageData(dw, rows), px = out.data;
+      var x, ly, y, sx, sy, si, di;
+      // v11.0 WP2c-A: 縮細時用面積平均（原本最近鄰會產生鋸齒假銳利，放大後反而更髒）
+      var scaleX = sw / dw, scaleY = sh / dh;
+      var useBox = (dw >= 1000) && (scaleX > 1.2 || scaleY > 1.2); // 拖動快預覽(640)維持最近鄰，避免 5fps 回歸
+      var bx = Math.max(1, Math.round(scaleX)), by = Math.max(1, Math.round(scaleY));
+      for (ly = 0; ly < rows; ly++) {
+        y = y0 + ly;
+        sy = Math.min(sh - 1, Math.floor(y * scaleY));
+        for (x = 0; x < dw; x++) {
+          di = (ly * dw + x) * 4;
+          var rr, gg, bb;
+          if (useBox) {
+            var sx0 = Math.min(sw - 1, Math.floor(x * scaleX));
+            var sr = 0, sg = 0, sb = 0, cnt = 0;
+            for (var oy = 0; oy < by; oy++) {
+              var yy2 = Math.min(sh - 1, sy + oy);
+              for (var ox = 0; ox < bx; ox++) {
+                var xx2 = Math.min(sw - 1, sx0 + ox);
+                var si2 = (yy2 * sw + xx2) * 3;
+                sr += sd[si2]; sg += sd[si2 + 1]; sb += sd[si2 + 2]; cnt++;
+              }
+            }
+            rr = sr * inv / cnt; gg = sg * inv / cnt; bb = sb * inv / cnt;
+          } else {
+            sx = Math.min(sw - 1, Math.round(x * scaleX));
+            si = (sy * sw + sx) * 3;
+            rr = sd[si] * inv; gg = sd[si + 1] * inv; bb = sd[si + 2] * inv;
+          }
+          px[di]     = Math.min(255, Math.max(0, Math.round(Math.min(1, rr * gain) * 255)));
+          px[di + 1] = Math.min(255, Math.max(0, Math.round(Math.min(1, gg * gain) * 255)));
+          px[di + 2] = Math.min(255, Math.max(0, Math.round(Math.min(1, bb * gain) * 255)));
+          px[di + 3] = 255;
+        }
+      }
+      return out;
+    }
+    function developRawPreview(ev) {
+      var img = developRawSampled(ev, pvW, pvH);
+      origPv.getContext("2d").putImageData(img, 0, 0);
+      // v10.7：唔再同步 origCanvas！v10.3 嗰陣為咗修「左邊原圖全透明」將開發圖同步埋去，
+      // 結果推曝光桿連對比原圖都跟住變（用戶點名投訴）。origCanvas 而家只喺
+      // developRawFull 用曝光 0 畫一次凍結，之後任何桿、任何掣都唔准再郁佢。
+    }
+    function developRawFull(ev) {
+      var img = developRawSampled(ev, fullW, fullH);
+      if (!rawFullCanvas) rawFullCanvas = document.createElement("canvas");
+      rawFullCanvas.width = fullW; rawFullCanvas.height = fullH;
+      rawFullCanvas.getContext("2d").putImageData(img, 0, 0);
+      // 同步 origFull / origPv（AI 輸入同預覽基準）
+      origFull.width = fullW; origFull.height = fullH;
+      origFull.getContext("2d").drawImage(rawFullCanvas, 0, 0);
+      // v10.1 修復（RAW 一直失敗嘅真兇）：RAW 路徑唔經 buildCanvases，pvW/pvH 仲係 0，
+      // developRawPreview 用 0×0 砌 ImageData，WebKit 擲 IndexSizeError
+      //「The index is not in the allowed range」，再俾外層誤標做「RAW 解碼失敗」。
+      // 喺度跟 buildCanvases 同一公式補返預覽尺寸同畫布大小。
+      var scale = Math.min(1, PV_MAX / Math.max(fullW, fullH));
+      pvW = Math.max(1, Math.round(fullW * scale));
+      pvH = Math.max(1, Math.round(fullH * scale));
+      origPv.width = pvW; origPv.height = pvH;
+      resultCanvas.width = pvW; resultCanvas.height = pvH;
+      origCanvas.width = pvW; origCanvas.height = pvH;
+      developRawPreview(ev);
+      // v10.7：對比「原圖」＝曝光 0 開發版，喺解碼完成嗰刻畫一次，之後凍結。
+      origCanvas.getContext("2d").putImageData(developRawSampled(0, pvW, pvH), 0, 0);
+      buildFastCanvases(); // v10.4: RAW 預覽尺寸落實後整返細解像度設定
+    }
+    /* v10: 引擎載入改由 raw16/index.js 嘅 module worker 負責（wasm 分塊喺 worker 內拼合），
+       舊主線程引擎載入函數已移除。 */
+    /* v8: 內嵌 JPEG 兜底（純 JS TIFF 容器解析，唔使 WASM）。
+       Sony/佳能/Nikon 等 ARW/CR2/NEF 入面有內嵌 JPEG preview（呢部機 1616x1080），
+       WASM 解唔到嗰陣自動用佢，唔會兩手空空。 */
+    function extractEmbeddedJpeg(u8) {
+      try {
+        if (u8.length < 16) return null;
+        var le = (u8[0] === 0x49 && u8[1] === 0x49);
+        var be = (u8[0] === 0x4D && u8[1] === 0x4D);
+        if (!le && !be) return null;
+        var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+        function u16(o) { return dv.getUint16(o, le); }
+        function u32(o) { return dv.getUint32(o, le); }
+        if (u16(2) !== 42) return null;
+        var ifd = u32(4);
+        if (ifd < 8 || ifd > u8.length - 2) return null;
+        var n = u16(ifd), jpgOff = -1, jpgLen = -1, i, e, tag;
+        for (i = 0; i < n; i++) {
+          e = ifd + 2 + i * 12;
+          if (e + 12 > u8.length) break;
+          tag = u16(e);
+          if (tag === 0x201) jpgOff = u32(e + 8);
+          else if (tag === 0x202) jpgLen = u32(e + 8);
+        }
+        if (jpgOff < 0 || jpgLen <= 0 || jpgOff + jpgLen > u8.length) return null;
+        var jpg = u8.subarray(jpgOff, jpgOff + jpgLen);
+        if (jpg[0] !== 0xFF || jpg[1] !== 0xD8 || jpg[jpg.length-2] !== 0xFF || jpg[jpg.length-1] !== 0xD9) return null;
+        return jpg;
+      } catch (e) { return null; }
+    }
+    function decodeJpegBytes(jpgU8) {
+      // 用瀏覽器原生 JPEG 解碼（createImageBitmap），唔經 WASM
+      return new Promise(function (resolve, reject) {
+        var blob = new Blob([jpgU8], { type: "image/jpeg" });
+        var url = URL.createObjectURL(blob);
+        function cleanup() { try { URL.revokeObjectURL(url); } catch (e) {} }
+        function done(img, w, h) {
+          try {
+            var c = document.createElement("canvas");
+            c.width = w; c.height = h;
+            var cx = c.getContext("2d");
+            cx.drawImage(img, 0, 0);
+            var px = cx.getImageData(0, 0, w, h).data;
+            var n = w * h, f32 = new Float32Array(n * 3), i, j = 0;
+            for (i = 0; i < n; i++, j += 4) {
+              f32[i*3] = px[j] / 255; f32[i*3+1] = px[j+1] / 255; f32[i*3+2] = px[j+2] / 255;
+            }
+            cleanup();
+            resolve({ f32: f32, w: w, h: h, meta: null, via: "內嵌 JPEG 預覽" });
+          } catch (e) { cleanup(); reject(e); }
+        }
+        if (window.createImageBitmap) {
+          createImageBitmap(blob).then(function (bm) {
+            done(bm, bm.width, bm.height);
+            try { bm.close(); } catch (e) {}
+          }).catch(reject);
+        } else {
+          var im = new Image();
+          im.onload = function () { done(im, im.naturalWidth, im.naturalHeight); };
+          im.onerror = function () { cleanup(); reject(new Error("JPEG 預覽解碼失敗")); };
+          im.src = url;
+        }
+      });
+    }
+    /* P1-4（Stage 1 步驟 1）：由 JPEG 標頭讀 SOF 儲存尺寸（未經 EXIF 轉向嘅原始寬高）。
+       掃描 marker，SOF0／SOF2（0xC0／0xC2，跳過 0xC4／0xC8／0xCC）入面有高＋闊；
+       讀唔到就回 null（呼叫方當無事發生，行為同以前一樣）。 */
+    function jpegStoredDims(u8) {
+      try {
+        if (!u8 || u8.length < 4 || u8[0] !== 0xFF || u8[1] !== 0xD8) return null;
+        var p = 2;
+        while (p + 9 < u8.length) {
+          if (u8[p] !== 0xFF) { p++; continue; }
+          var m = u8[p + 1];
+          if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { p += 2; continue; }
+          if (m === 0xDA) break; /* SOS：之後係掃描數據，唔再有 SOF */
+          var len = (u8[p + 2] << 8) | u8[p + 3];
+          if (len < 2) break;
+          if ((m === 0xC0 || m === 0xC2) && len >= 7) {
+            var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+            var hh = dv.getUint16(p + 5), ww = dv.getUint16(p + 7);
+            if (ww > 0 && hh > 0) return { w: ww, h: hh };
+            return null;
+          }
+          p += 2 + len;
+        }
+      } catch (e) {}
+      return null;
+    }
+    // v11.0 WP2b-2c: 按 EXIF orientation 把 bitmap 畫正（預覽階段用；正式解碼由 LibRaw 旋轉）
+    function drawOriented(canvas, img, tw, th, o) {
+      var ctx = canvas.getContext("2d");
+      var swap = o >= 5 && o <= 8;
+      // v11.0 WP2b-2c: EXIF 1–8，用 PIL ImageOps.exif_transpose 做 ground truth 逐格反推
+      // （5 同 7 係對角翻轉：一定要有 90° 旋轉，否則繪製矩形同畫布尺寸唔匹配 → 邊緣被裁）
+      var rot = (o === 3) ? Math.PI
+              : (o === 5 || o === 6 || o === 7) ? Math.PI / 2
+              : (o === 8) ? -Math.PI / 2 : 0;
+      ctx.save();
+      ctx.translate(tw / 2, th / 2);
+      if (rot) ctx.rotate(rot);
+      if (o === 2 || o === 7) ctx.scale(-1, 1);
+      if (o === 4 || o === 5) ctx.scale(1, -1);
+      var dw = swap ? th : tw, dh = swap ? tw : th; // 旋轉前嘅繪製尺寸
+      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
+    }
+    function decodeRAW(file) {
+      setStatus("busy", "RAW 解碼緊（16-bit）…");
+      clearError();
+      // v11.0 WP2b-2d: 連續導入第二張 RAW 時，上一張嘅 rawMode/rawStore/fullW 仍然存在，
+      // 會令預覽守衛誤判「已解碼完成」→ 第二張永遠唔出預覽；導出亦可能出到上一張。
+      // handleFile 的 isRawFile 分支直接 return，唔會行到 JPG 路徑嗰行清理，所以喺度補。
+      rawMode = false;
+      releaseHeavyBuffers();   // v11.0: 顯式釋放（width=0），唔止設 null
+      fullW = 0; fullH = 0; imgSrc = null; origImg = null;
+      try { dlCacheDrop(); } catch (eD0) {}
+      // 解碼期間收起控件：第二次導入時 controls/actions 仍然係「上一張」嘅可見狀態，
+      // 唔收就會出現「望住新預覽、按下載得到舊相」
+      try { controls.classList.add("hidden"); actions.classList.add("hidden"); } catch (eH) {}
+      var done = function () {};
+      // v8: 每步獨立標記，出錯即知邊步死，唔使估
+      function wasmDecode() {
+        return (async function () {
+          var step = "init", buf, raw, img, half;
+          try {
+            step = "載入引擎模組";
+            var LibRawMod = await import("libraw-wasm");
+            var LibRaw = LibRawMod.default || LibRawMod;
+            step = "讀取檔案";
+            buf = new Uint8Array(await file.arrayBuffer());
+            try { sourceExif = exifParseBytes(buf); } catch (e) {} // v11.0 F-04: 由 RAW 本身取 EXIF
+            // v11.0 WP2b-2b: 先用內嵌 JPEG 出圖（createImageBitmap 直解，不經 f32 轉換）
+            try {
+              var jpg0 = extractEmbeddedJpeg(buf);
+              if (jpg0) {
+                // P1-4（Stage 1 步驟 1）：唔好信 imageOrientation: 'none'——實測 Chrome 155
+                // 連 'none' 都阻止唔到 JPEG EXIF 轉向（預設／'none'／'from-image' 全部回
+                // 已轉向尺寸；resizeWidth 生效證明 options 有傳入）。所以唔靠選項，
+                // 改為由 JPEG 標頭讀 SOF 儲存尺寸，對比 bitmap 尺寸：如果已經調換咗，
+                // 即係瀏覽器已經轉過，drawOriented 就跳過旋轉（o0 當 1），避免雙重旋轉。
+                createImageBitmap(new Blob([jpg0], { type: "image/jpeg" })).then(function (bmp) {
+                  if (file.__seq !== loadSeq) return;
+                  if (rawMode && rawStore) return; // 正式解碼已完成，唔好蓋
+                  var w0 = bmp.width, h0 = bmp.height;
+                  if (!w0 || !h0) return;
+                  // 內嵌 JPEG 保留感測器方向（=> 橫向），正式解碼會按 EXIF 轉直。
+                  // 唔對正嘅話載入頭 2–3 秒畫面係打側嘅。
+                  var o0 = 1;
+                  try {
+                    var jm0 = exifParseBytes(jpg0);
+                    o0 = (jm0 && jm0.orient) || (sourceExif && sourceExif.orient) || 1;
+                  } catch (eO) {}
+                  /* P1-4：瀏覽器已經轉過就唔好再轉——儲存尺寸 vs bitmap 尺寸調換咗即係已轉 */
+                  try {
+                    var sd0 = jpegStoredDims(jpg0);
+                    if (sd0 && sd0.w !== sd0.h && sd0.w === h0 && sd0.h === w0 && o0 !== 1) o0 = 1;
+                  } catch (eSD) {}
+                  var swap0 = o0 >= 5 && o0 <= 8;
+                  var sw0 = swap0 ? h0 : w0, sh0 = swap0 ? w0 : h0;
+                  var sc0 = Math.min(1, 1280 / Math.max(sw0, sh0));
+                  var cw = Math.max(1, Math.round(sw0 * sc0)), ch = Math.max(1, Math.round(sh0 * sc0));
+                  resultCanvas.width = cw; resultCanvas.height = ch;
+                  origCanvas.width = cw; origCanvas.height = ch;
+                  drawOriented(resultCanvas, bmp, cw, ch, o0);
+                  drawOriented(origCanvas, bmp, cw, ch, o0);
+                  try { bmp.close(); } catch (eBC) {} // ImageBitmap 24–64MB，唔好等 GC
+                  // 預覽階段只顯示影像舞台。**唔可以**顯示 controls/actions：
+                  // 嗰時 fullW/origFull/aiRawOut 全部仍然係上一張嘅值（或首次導入時為空），
+                  // 用戶一按導出就會下載到上一張相，拖滑桿亦會用舊 fastOrig 蓋住預覽。
+                  dropzone.classList.add("hidden"); stage.classList.remove("hidden");
+                  try { updateCompare(); } catch (eU) {}
+                  setStatus("busy", "預覽中，解碼緊…");
+                }).catch(function () {});
+              }
+            } catch (e) {}
+            step = "建立解碼器";
+            raw = new LibRaw();
+            // v10.2: 預設 halfSize（WebKit 實測 1 秒 vs 全尺寸 6.1 秒，慳 4 倍記憶體，真機更穩）；勾咗「全尺寸」先全解
+            var fullToggle = $("rawFullToggle");
+            var wantFull = !!(fullToggle && fullToggle.checked);
+            // v11.0 WP2b-2e: RAW 路徑冇面積檢查（Ray P2-2）。低階機勾「全尺寸」解 32.9MP
+            // 會要 Float32(3n) ≈ 395MB，正是 v10.9 iOS jetsam 的成因 → 直接降級並講清楚。
+            if (wantFull && DEV_TIER.decodeMP < 20) {
+              wantFull = false;
+              try { fullToggle.checked = false; } catch (eFT) {}
+              setStatus("busy", "呢部機記憶體有限，全尺寸 RAW 會拖死頁面，已改用半尺寸解碼");
+            }
+            half = !wantFull;
+            await new Promise(function (res) { setTimeout(res, 30); });
+            step = "WASM 解碼";
+            try {
+              await raw.open(buf, { outputBps: 16, useCameraWb: true, outputColor: 1, halfSize: half, userQual: 3 });
+            } catch (e) {
+              throw new Error("open：" + (e && e.message ? e.message : e));
+            }
+            step = "取像素";
+            try { await raw.metadata(); } catch (e) {}
+            img = await raw.imageData();
+            try { raw.dispose(); } catch (e) {}
+            step = "轉換像素";
+            // v11.1 WP2b-3：**唔再**預先轉 Float32。32.9MP 要 3n 個 float ≈395MB，
+            // 而且 9,870 萬次迴圈全喺主線程（實測把 rAF 拖到 700–900ms）。
+            // 改為保留 Uint16（6 bytes/px，≈197MB），喺 develop 取樣時先乘 1/max。
+            var w = img.width, h = img.height, data = img.data, n = w * h, i;
+            if (!w || !h || !data) throw new Error("imageData 回傳空（w=" + w + ",h=" + h + "）");
+            var u16 = null, maxv = 65535;
+            if (data instanceof Uint16Array && data.length >= n * 3) {
+              u16 = data;
+            } else if (data && data.buffer && data.length === n * 6) {
+              // Ray-2 P2：必須帶 byteOffset，否則若上游回「大 buffer 的子視圖」會由 offset 0 讀起 → 整幅錯位，
+              // 而 u.length >= n*3 這個守衛擋唔住（heap 視圖長度永遠夠）。
+              try {
+                var u = new Uint16Array(data.buffer, data.byteOffset || 0, n * 3);
+                u16 = u;
+              } catch (e) {}
+            }
+            if (!u16) {
+              if (!(data && data.length >= n * 3)) {
+                throw new Error("像素格式唔識（len=" + (data && data.length) + "）");
+              }
+              // 8-bit 來源（罕見）：升做 16-bit 容器，用 max=255 還原
+              u16 = new Uint16Array(n * 3);
+              for (i = 0; i < n * 3; i++) u16[i] = data[i];
+              maxv = 255;
+            }
+            return { u16: u16, max: maxv, w: w, h: h, meta: null, via: "16-bit RAW" };
+          } catch (e) {
+            throw new Error("@" + step + "：" + (e && e.message ? e.message : String(e)));
+          }
+        })();
+      }
+      var work = (async function () {
+        var timeoutMs = 90000, timer = null;
+        var loadTimer = new Promise(function (_, rej) {
+          timer = setTimeout(function () { rej(new Error("RAW 引擎載入超時（90秒），請轉 JPEG。")); }, timeoutMs);
+        });
+        try {
+          return await Promise.race([wasmDecode(), loadTimer]);
+        } catch (wasmErr) {
+          // v8: WASM 失敗 → 自動試內嵌 JPEG（純 JS，唔使 WASM）
+          setStatus("busy", "WASM 解碼失敗，試緊內嵌 JPEG 預覽…");
+          try {
+            var ab = await file.arrayBuffer();
+            var jpg = extractEmbeddedJpeg(new Uint8Array(ab));
+            if (!jpg) throw new Error("搵唔到內嵌 JPEG");
+            var r = await decodeJpegBytes(jpg);
+            r.note = "WASM 失敗（" + (wasmErr && wasmErr.message ? wasmErr.message : wasmErr) + "），已改用內嵌 JPEG";
+            return r;
+          } catch (e2) {
+            throw new Error("WASM：" + (wasmErr && wasmErr.message ? wasmErr.message : wasmErr) + "；JPEG 兜底：" + (e2 && e2.message ? e2.message : e2));
+          }
+        } finally { clearTimeout(timer); }
+      })();
+      work.then(function (r) {
+        if (file.__seq !== loadSeq) { done(); return; } // v11.0 P2-8: 較舊的 RAW 唔好蓋過新圖
+        rawMode = true;
+        if (r.u16) {
+          rawStore = { u16: r.u16, max: r.max || 65535, w: r.w, h: r.h };
+        } else {
+          // WASM 失敗走內嵌 JPEG 兜底：仍係 Float32，一次性轉 Uint16（細圖，成本可接受）
+          var n3 = r.w * r.h * 3, arr = new Uint16Array(n3);
+          for (var qi = 0; qi < n3; qi++) {
+            var vv = r.f32[qi];
+            arr[qi] = vv <= 0 ? 0 : (vv >= 1 ? 65535 : Math.round(vv * 65535));
+          }
+          rawStore = { u16: arr, max: 65535, w: r.w, h: r.h };
+          r.f32 = null;
+        }
+        rawMeta = r.meta;
+        fullW = r.w; fullH = r.h;
+        imgSrc = null;
+        origImg = null; // v11.0 P2-5: 先 TIFF 後 RAW 時唔好留住上一張全尺寸 canvas（64–400MB）
+        rawVia = r.via || null; rawNote = r.note || null;
+        developRawFull(0);
+        afterImageReady("RAW");
+        updateRawBadge();
+        done();
+      }).catch(function (e) {
+        if (file.__seq !== loadSeq) { done(); return; } // v11.0 P3-D: 舊 RAW 失敗唔好蓋新圖狀態
+        rawMode = false; rawStore = null;
+        // 失敗時冇任何有效影像：要還原入口，否則 dropzone/controls/actions 全隱藏 → 用戶無路可走
+        if (!fullW) {
+          try {
+            dropzone.classList.remove("hidden");
+            stage.classList.add("hidden");
+            controls.classList.add("hidden"); actions.classList.add("hidden");
+          } catch (eR0) {}
+        } else {
+          try { controls.classList.remove("hidden"); actions.classList.remove("hidden"); } catch (eR1) {}
+        }
+        setStatus("error", "RAW 解碼失敗");
+        showError("RAW 解碼失敗：" + (e && e.message ? e.message : e));
+        done();
+      });
+      return done;
+    }
+    // 上傳圖 ready 後嘅共通流程（JPEG；RAW 唔經呢度，佢自己 develop）
+    function afterImageReady(kind) {
+      aiFull = null; aiPv = null; aiRawOut = null; aiPvEv = null; aiPvSeg = null;
+      wb = null; updateWbUI();
+      photoSeq++;
+      personProb = null; personSeq = -1; personFromAi = false; // v10.5: 新相要重計人物
+      ensurePerson(false);
+      skinCache = null; skinCacheKey = "";
+      lastSkinPct = 0; /* P1-2：新相未計皮膚之前，唔好顯示上一張嘅覆蓋率 */
+      skinOn = true; skinAutoOff = false; updateSkinUI();
+      $("skinStrength").value = 70; $("skinStrengthVal").textContent = "70%";
+      $("smoothSkin").value = 0; $("smoothSkinVal").textContent = "0%";
+      setSampling(false);
+      dropzone.classList.add("hidden");
+      stage.classList.remove("hidden");
+      controls.classList.remove("hidden");
+      actions.classList.remove("hidden");
+      try { $("downloadBtn").disabled = false; } catch (eDB) {}
+      updateCompare();
+      updateDlTierNotes();
+      requestRender();
+      // v11.0 F-05: 呢張圖之前調過就恢復，否則回預設（唔再殘留上一張嘅滑桿）
+      var _st = perImageState.get(currentKey);
+      if (_st) applyAdjust(_st); else resetAdjustDefaults();
+      if (modelReady) runAI();
+      else setStatus("busy", "等緊 AI 模型載入…");
+    }
+
+    /* ============ 啟動 ============ */
+    buildProGroups(); // v5: 生成專業調整面板
+    updateCompare();
+    updateDlTierNotes(); // v10.12：開站即顯示呢部機嘅最高畫質上限，唔使等上傳先知
+    loadModel();
+    loadSegModel(); // v10.5: 人物分割模型背景載入
+    </script>
+    <script src="./native-bridge.js"></script>
+    <script>
+    /* ============ iOS App Store 原生離線狀態 ============
+       全部 AI 模型（Shallow-UWnet + PP-HumanSeg）及 LibRaw 16-bit WASM 均已直接
+       打包入 App 安裝包內，無需 Service Worker 下載快取，首次啟動即 100% 離線就緒。 */
+    (function () {
+      var el = document.getElementById("offlineStatus");
+      if (!el) return;
+      var isNative = !!(window.__UW_NATIVE__ && window.__UW_NATIVE__.isNative);
+      el.textContent = isNative
+        ? "✅ 離線就緒（內置完整 AI 引擎 · v1.0）"
+        : "✅ 本機離線引擎就緒（v1.0 · Engine v11.2）";
+    })();
+    </script>
+  </body>
+</html>
