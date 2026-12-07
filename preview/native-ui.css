@@ -11,8 +11,9 @@
   --ios-surface: #111216;
   --ios-surface-2: #1a1c22;
   --ios-border: rgba(255, 255, 255, 0.11);
-  --ios-accent: #2fd6c8;
-  --ios-accent-2: #38bdf8;
+  /* PANTONE 14-4812 Aqua Splash (Color of the Year 2027) */
+  --ios-accent: #85ced1;
+  --ios-accent-2: #6bbec2;
   --ios-text: #f3f5f8;
   --ios-dim: #9da4b0;
   --ios-muted: #6c7380;
@@ -29,7 +30,7 @@ html, body {
 body.native-shell {
   min-height: 100dvh;
   background:
-    radial-gradient(100% 55% at 50% -12%, rgba(20, 96, 128, 0.48) 0%, rgba(4, 18, 28, 0.96) 58%, #02080d 100%);
+    radial-gradient(100% 52% at 50% -12%, rgba(133, 206, 209, 0.22) 0%, #090b0e 56%, #000000 100%);
   color: var(--ios-text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "PingFang HK", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -67,21 +68,21 @@ body.editor-active .home-topbar { display: none !important; }
   display: inline-flex; align-items: center; gap: 7px;
   padding: 6px 12px; border-radius: 999px;
   font-size: 12px; font-weight: 600;
-  background: rgba(12, 24, 34, 0.78);
+  background: rgba(17, 18, 22, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   color: var(--ios-dim);
 }
 .engine-pill .ep-dot { width: 7px; height: 7px; border-radius: 50%; background: #ffb454; }
-.engine-pill.ready { color: var(--ios-accent); border-color: rgba(47, 214, 200, 0.35); }
-.engine-pill.ready .ep-dot { background: var(--ios-accent); box-shadow: 0 0 8px rgba(47, 214, 200, .7); }
+.engine-pill.ready { color: var(--ios-accent); border-color: rgba(133, 206, 209, 0.40); }
+.engine-pill.ready .ep-dot { background: var(--ios-accent); box-shadow: 0 0 8px rgba(133, 206, 209, 0.72); }
 .engine-pill.error { color: #ff7a7a; }
 .engine-pill.error .ep-dot { background: #ff7a7a; }
 
 .ios-icon-btn {
   width: 40px; height: 40px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(12, 24, 34, 0.78);
+  background: rgba(17, 18, 22, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   color: var(--ios-text); cursor: pointer; padding: 0;
@@ -107,27 +108,27 @@ body.native-shell .dropzone.hidden { display: none !important; }
   margin-bottom: 18px;
 }
 .hero-title { font-size: 28px; font-weight: 800; letter-spacing: -0.01em; margin: 0; color: var(--ios-text); }
-.hero-sub { font-size: 14px; color: #a7c8d6; margin: 8px 0 16px; line-height: 1.55; }
+.hero-sub { font-size: 14px; color: #b5c7c9; margin: 8px 0 16px; line-height: 1.55; }
 .hero-chips { display: flex; gap: 7px; flex-wrap: nowrap; justify-content: center; margin-bottom: 26px; }
 .hero-chip {
-  font-size: 11.5px; font-weight: 600; color: #c7eaf2;
-  background: rgba(47, 214, 200, 0.11);
-  border: 1px solid rgba(47, 214, 200, 0.25);
+  font-size: 11.5px; font-weight: 600; color: #d8f0f1;
+  background: rgba(133, 206, 209, 0.12);
+  border: 1px solid rgba(133, 206, 209, 0.30);
   padding: 5px 10px; border-radius: 999px; white-space: nowrap;
 }
 .hero-cta-primary {
   width: 100%; min-height: 52px; padding: 14px 20px; border-radius: 16px; border: 0;
-  background: linear-gradient(135deg, #2fd6c8 0%, #26b8e6 100%);
-  color: #02202b; font-size: 16px; font-weight: 800;
+  background: linear-gradient(135deg, #85ced1 0%, #6bbec2 100%);
+  color: #062124; font-size: 16px; font-weight: 800;
   display: flex; align-items: center; justify-content: center; gap: 9px;
-  cursor: pointer; box-shadow: 0 12px 30px rgba(47, 214, 200, .28);
+  cursor: pointer; box-shadow: 0 12px 30px rgba(133, 206, 209, 0.24);
 }
 .hero-cta-primary:active { transform: scale(0.97); opacity: .9; }
-.hero-cta-primary svg { width: 20px !important; height: 20px !important; stroke: #02202b !important; flex: none; }
+.hero-cta-primary svg { width: 20px !important; height: 20px !important; stroke: #062124 !important; flex: none; }
 
 .hero-cta-secondary {
   width: 100%; min-height: 48px; margin-top: 11px; padding: 12px 18px; border-radius: 16px;
-  border: 1px solid rgba(255,255,255,0.16); background: rgba(18, 36, 48, 0.72);
+  border: 1px solid rgba(255,255,255,0.14); background: rgba(26, 28, 34, 0.85);
   color: var(--ios-text); font-size: 14.5px; font-weight: 700;
   display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
 }
@@ -136,12 +137,12 @@ body.native-shell .dropzone.hidden { display: none !important; }
 
 .ios-switch-card {
   width: 100%; margin-top: 18px; padding: 12px 15px; border-radius: 14px;
-  background: rgba(12, 26, 36, 0.76); border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(17, 18, 22, 0.88); border: 1px solid rgba(255,255,255,0.12);
   display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left;
 }
 .ios-switch-meta { display: flex; flex-direction: column; gap: 2px; }
 .ios-switch-meta strong { font-size: 13px; color: var(--ios-text); font-weight: 600; }
-.ios-switch-meta span { font-size: 11.5px; color: #8aa7b8; }
+.ios-switch-meta span { font-size: 11.5px; color: var(--ios-dim); }
 
 .ios-switch {
   appearance: none; -webkit-appearance: none;
@@ -157,7 +158,7 @@ body.native-shell .dropzone.hidden { display: none !important; }
 .ios-switch:checked { background: var(--ios-accent); }
 .ios-switch:checked::after { transform: translateX(18px); }
 
-.hero-footnote { margin-top: 24px; font-size: 11.5px; color: #728e9e; line-height: 1.5; }
+.hero-footnote { margin-top: 24px; font-size: 11.5px; color: var(--ios-muted); line-height: 1.5; }
 
 /* ============ 2. 編輯器模式：無色偏專業暗房三段式工作台 ============ */
 body.editor-active {
@@ -368,7 +369,7 @@ body.editor-active #stage canvas.orig {
 body.editor-active #rawBadge {
   margin: 0; padding: 3px 8px; border-radius: 6px;
   font-size: 11px; line-height: 1.35;
-  background: rgba(47, 214, 200, 0.12); border: 1px solid rgba(47, 214, 200, 0.28);
+  background: rgba(133, 206, 209, 0.14); border: 1px solid rgba(133, 206, 209, 0.32);
   color: var(--ios-accent);
 }
 body.editor-active #rawBadge small { display: none; }
@@ -476,7 +477,7 @@ body.editor-active #controls .btn {
   font-size: 13px; font-weight: 600; justify-content: center;
 }
 body.editor-active #controls .btn.active {
-  background: rgba(47, 214, 200, 0.18); border-color: var(--ios-accent); color: var(--ios-accent);
+  background: rgba(133, 206, 209, 0.18); border-color: var(--ios-accent); color: var(--ios-accent);
 }
 body.editor-active #controls .note {
   font-size: 11.5px; color: var(--ios-muted); line-height: 1.5; margin: 4px 0 6px; padding: 0;
@@ -509,7 +510,7 @@ body.editor-active #controls details.sel .sel-body { padding: 0; }
   .mini-chip { padding: 0 9px; font-size: 12px; }
 }
 .mini-chip.active {
-  border-color: var(--ios-accent); background: rgba(47, 214, 200, 0.18); color: var(--ios-accent);
+  border-color: var(--ios-accent); background: rgba(133, 206, 209, 0.18); color: var(--ios-accent);
 }
 .mini-chip:disabled { opacity: 0.32; pointer-events: none; }
 .mini-chip:active { transform: scale(0.95); }
@@ -588,7 +589,7 @@ dialog.ios-sheet::backdrop {
 }
 #exportDialog .dltier-title { display: flex; align-items: center; gap: 7px; }
 #exportDialog .dltier-title svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-#exportDialog .dltier:has(input:checked) { border-color: var(--ios-accent); background: rgba(47, 214, 200, 0.14); color: var(--ios-text); }
+#exportDialog .dltier:has(input:checked) { border-color: var(--ios-accent); background: rgba(133, 206, 209, 0.15); color: var(--ios-text); }
 #exportDialog .dltier:has(input:checked) small { opacity: 1; color: var(--ios-dim); }
 #exportDialog .dltier input { display: none; }
 #exportDialog .dltier small { font-size: 11.5px; font-weight: 500; color: var(--ios-dim); line-height: 1.45; }
