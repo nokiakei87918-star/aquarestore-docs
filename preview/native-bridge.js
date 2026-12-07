@@ -21,7 +21,7 @@
   // ---- 人像美膚支持包（Non-Consumable IAP，待日後啟用） ----
   var iapState = {
     unlocked: !ENABLE_IAP_GATE,
-    displayPrice: "US$1.99",
+    displayPrice: "",
     productId: "com.nokiakei.aquarestore.portrait_beauty",
     busy: false
   };
@@ -78,8 +78,10 @@
     var buyBtn = document.getElementById("supportBuyBtn");
     if (buyBtn) {
       buyBtn.textContent = unlocked
-        ? "✅ 已永久解鎖人像美膚（多謝支持！）"
-        : ("☕ 支持作者並永久解鎖（" + iapState.displayPrice + "）");
+        ? "已永久解鎖人像美膚（感謝支持）"
+        : (iapState.displayPrice
+            ? ("支持作者並永久解鎖（" + iapState.displayPrice + "）")
+            : "支持作者並永久解鎖");
       buyBtn.disabled = unlocked || iapState.busy;
     }
     var footerSupportBtn = document.getElementById("openSupportModalBtn");
@@ -88,7 +90,7 @@
     }
     if (isPreviewFrame()) {
       try {
-        window.parent.postMessage({ type: "UW_IAP_STATE", unlocked: unlocked, displayPrice: iapState.displayPrice }, "*");
+        window.parent.postMessage({ type: "UW_IAP_STATE", unlocked: unlocked, displayPrice: iapState.displayPrice }, window.location.origin);
       } catch (e) {}
     }
   }
@@ -149,7 +151,7 @@
           type: "UW_REQUEST_SIMULATED_PAY",
           productName: "人像美白與磨皮支持包（一次性買斷）",
           price: iapState.displayPrice
-        }, "*");
+        }, window.location.origin);
       } else {
         setSupportMsg("此為瀏覽器預覽環境，請使用 iPhone 模擬器殼或真機測試 App Store 內購。", true);
       }
@@ -242,27 +244,42 @@
       });
     }
 
-    // 電腦 iPhone 模擬器外殼回傳模擬付款結果
-    window.addEventListener("message", function (ev) {
-      var d = ev.data || {};
-      if (d.type === "UW_SIMULATED_PAY_RESULT") {
-        iapState.busy = false;
-        if (d.approved) {
-          iapState.unlocked = true;
-          try { localStorage.setItem("uw_preview_portrait_unlocked", "1"); } catch (e) {}
-          setSupportMsg("🎉 模擬付款成功！人像美白與磨皮已永久解鎖。", false);
-          updatePortraitLockUI();
-          setTimeout(closeSupportModal, 800);
-        } else {
-          setSupportMsg("已取消模擬付款。", false);
+    // 原生 StoreKit 2 背景交易更新（Ask-to-Buy / 中斷後補收）
+    if (isNative && plugins.AquaStoreKit && typeof plugins.AquaStoreKit.addListener === "function") {
+      try {
+        plugins.AquaStoreKit.addListener("entitlementUpdated", function (ev) {
+          if (ev && typeof ev.unlocked === "boolean") {
+            iapState.unlocked = ev.unlocked;
+            updatePortraitLockUI();
+          }
+        });
+      } catch (e) {}
+    }
+
+    // 僅限本機開發預覽外殼（非原生 iOS 且同源）才接受模擬訊息
+    if (isPreviewFrame() && !isNative) {
+      window.addEventListener("message", function (ev) {
+        if (ev.origin !== window.location.origin) return;
+        var d = ev.data || {};
+        if (d.type === "UW_SIMULATED_PAY_RESULT") {
+          iapState.busy = false;
+          if (d.approved) {
+            iapState.unlocked = true;
+            try { localStorage.setItem("uw_preview_portrait_unlocked", "1"); } catch (e) {}
+            setSupportMsg("模擬付款成功，人像美白與磨皮已解鎖。", false);
+            updatePortraitLockUI();
+            setTimeout(closeSupportModal, 800);
+          } else {
+            setSupportMsg("已取消模擬付款。", false);
+            updatePortraitLockUI();
+          }
+        } else if (d.type === "UW_PREVIEW_SET_UNLOCKED") {
+          iapState.unlocked = !!d.unlocked;
+          try { localStorage.setItem("uw_preview_portrait_unlocked", iapState.unlocked ? "1" : "0"); } catch (e) {}
           updatePortraitLockUI();
         }
-      } else if (d.type === "UW_PREVIEW_SET_UNLOCKED") {
-        iapState.unlocked = !!d.unlocked;
-        try { localStorage.setItem("uw_preview_portrait_unlocked", iapState.unlocked ? "1" : "0"); } catch (e) {}
-        updatePortraitLockUI();
-      }
-    });
+      });
+    }
   }
 
   // ---- 原生相片導出（iOS Photos + Share Sheet） ----
@@ -281,9 +298,9 @@
   }
 
   function sanitizeFilename(fname) {
-    var clean = String(fname || "underwater_restored.jpg").replace(/[^a-zA-Z0-9._-]/g, "_");
-    if (!/\.jpe?g$/i.test(clean)) clean += ".jpg";
-    return "uw_" + Date.now() + "_" + clean;
+    var clean = String(fname || "underwater_restored.jpg").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.jpe?g$/i, "");
+    if (clean.length > 72) clean = clean.slice(0, 72);
+    return "uw_" + Date.now() + "_" + (clean || "photo") + ".jpg";
   }
 
   async function cleanupLastCache() {

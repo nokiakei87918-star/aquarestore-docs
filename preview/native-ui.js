@@ -1,8 +1,7 @@
-/* native-ui.js — Native iOS 3-Zone Pro Photo Editor Controller (v2 — Verified Fit & Exit)
- * 職責：
- * 1. 將現有 47 條滑桿與 AI / RAW / HSL / 皮膚控件無縫歸類進 5 大原生 Tab（零改動原像素演算法）。
- * 2. fitStageCanvas() 以 ResizeObserver 精準等比適配 100% 完整相片（直圖、橫圖、方圖零裁切）並逐像素對齊原圖對比線。
- * 3. 提供真正原生「‹ 返回」退出回首頁（唔會強制逼用戶不停選相）＋獨立「換相」＋「導出」原生表單。
+/* native-ui.js — Native iOS 3-Zone Pro Photo Editor Controller (v3 — Team A & B Audited)
+ * 1. 精準 fitStageCanvas()（完整支援 rot90 90°/270° 寬高互換＋零裁切＋零雙重變換）。
+ * 2. 6 大原生分頁（AI / 基礎 / 色彩 / 人像 / 細節 / 構圖）與 More Menu (•••) 防誤觸設計。
+ * 3. exitToHome() 乾淨釋放記憶體緩衝與直方圖狀態；trySampleBtn 保留錯誤提示不被 finally 覆蓋。
  */
 (function () {
   "use strict";
@@ -15,8 +14,21 @@
     }
   }
 
-  // Safari fallback for <dialog closedby="any">
+  function isExporting() {
+    return !!(typeof window.__UW_IS_EXPORTING__ === "function" && window.__UW_IS_EXPORTING__());
+  }
+
   function setupDialogLightDismiss() {
+    // 導出期間阻止原生 Esc / 點擊背景提前關閉 #exportDialog，防記憶體釋放競態
+    var expD = $("exportDialog");
+    if (expD) {
+      expD.addEventListener("cancel", function (e) {
+        if (isExporting()) e.preventDefault();
+      });
+      expD.addEventListener("click", function (e) {
+        if (e.target === expD && isExporting()) { e.preventDefault(); e.stopPropagation(); }
+      }, true);
+    }
     if ("closedBy" in HTMLDialogElement.prototype) return;
     function outside(e, dialog) {
       var r = dialog.getBoundingClientRect();
@@ -26,42 +38,58 @@
       var pressedOutside = false;
       dialog.addEventListener("pointerdown", function (e) { pressedOutside = outside(e, dialog); });
       dialog.addEventListener("pointerup", function (e) {
+        if (dialog.id === "exportDialog" && isExporting()) return;
         if (pressedOutside && outside(e, dialog)) dialog.close();
       });
     });
   }
 
-  // ---- 精準等比適配：確保整張相片 100% 完整顯示於 .canvas-zone 內（絕不裁切） ----
   var dimPill = null;
   function fitStageCanvas() {
-    var zone = document.querySelector(".canvas-zone");
+    var frameWrap = $("canvasStageWrap");
     var stage = $("stage");
     var resCanvas = $("resultCanvas");
-    if (!zone || !stage || !resCanvas || stage.classList.contains("hidden")) return;
+    var origCanvas = $("origCanvas");
+    if (!frameWrap || !stage || !resCanvas || stage.classList.contains("hidden")) return;
 
     var iw = resCanvas.width || 0;
     var ih = resCanvas.height || 0;
     if (!iw || !ih) return;
 
-    var availW = Math.max(80, zone.clientWidth - 20);
-    var availH = Math.max(80, zone.clientHeight - 20);
-    var scale = Math.min(availW / iw, availH / ih);
-    var dispW = Math.max(1, Math.floor(iw * scale));
-    var dispH = Math.max(1, Math.floor(ih * scale));
+    var swap = !!(window.__UW_EXT__ && window.__UW_EXT__.isRotated90 && window.__UW_EXT__.isRotated90());
+    var effW = swap ? ih : iw;
+    var effH = swap ? iw : ih;
 
-    resCanvas.style.width = dispW + "px";
-    resCanvas.style.height = dispH + "px";
-    stage.style.width = dispW + "px";
-    stage.style.height = dispH + "px";
+    var availW = Math.max(80, frameWrap.clientWidth - 20);
+    var availH = Math.max(80, frameWrap.clientHeight - 20);
+    var scale = Math.min(availW / effW, availH / effH);
 
-    if (dimPill) {
-      dimPill.textContent = iw + " × " + ih;
-      dimPill.classList.remove("hidden");
+    // stage 尺寸等於旋轉後可見盒；canvas 尺寸等於未旋轉比例（居中於 stage 內再由 CSS rotate）
+    var stageW = Math.max(1, Math.floor(effW * scale));
+    var stageH = Math.max(1, Math.floor(effH * scale));
+    var canvasW = Math.max(1, Math.floor(iw * scale));
+    var canvasH = Math.max(1, Math.floor(ih * scale));
+
+    stage.style.width = stageW + "px";
+    stage.style.height = stageH + "px";
+    resCanvas.style.width = canvasW + "px";
+    resCanvas.style.height = canvasH + "px";
+    if (origCanvas) {
+      origCanvas.style.width = canvasW + "px";
+      origCanvas.style.height = canvasH + "px";
     }
 
-    // 觸發引擎原有 updateCompare() / syncOrigBox()，確保原圖對比層與中線逐像素對齊
+    if (dimPill) {
+      dimPill.textContent = effW + " × " + effH;
+      dimPill.classList.remove("hidden");
+    }
+    if (window.__UW_EXT__ && typeof window.__UW_EXT__.updateGeoPreview === "function") {
+      window.__UW_EXT__.updateGeoPreview();
+    }
     window.dispatchEvent(new Event("resize"));
   }
+
+  window.__UW_FIT_STAGE__ = fitStageCanvas;
 
   function organizeTabs() {
     var controls = $("controls");
@@ -73,7 +101,8 @@
       basic: document.createElement("div"),
       color: document.createElement("div"),
       skin: document.createElement("div"),
-      detail: document.createElement("div")
+      detail: document.createElement("div"),
+      crop: document.createElement("div")
     };
     Object.keys(panes).forEach(function (k) {
       panes[k].className = "tab-pane" + (k === "ai" ? " active" : "");
@@ -87,7 +116,7 @@
       if (row) target.appendChild(row);
     }
 
-    // Tab 1: AI 還原 + 水滴白平衡
+    // Tab 1: AI
     moveRowOf("aiStrength", panes.ai);
     var aiBtnRow = $("aiReoptBtn") ? $("aiReoptBtn").closest(".btnrow") : null;
     if (aiBtnRow) panes.ai.appendChild(aiBtnRow);
@@ -100,14 +129,14 @@
       panes.ai.appendChild(wbBtnRow);
     }
 
-    // Tab 2: 基礎調色（色溫 / 色調 / 亮度 / 舊預設 + Pro 基本）
+    // Tab 2: 基礎
     moveRowOf("temp", panes.basic);
     moveRowOf("tint", panes.basic);
     moveRowOf("bright", panes.basic);
     var legacyWrap = $("legacyBright") ? $("legacyBright").closest(".note") : null;
     if (legacyWrap) panes.basic.appendChild(legacyWrap);
 
-    // Tab 4: 人像美膚（皮膚選區 + 美白 + 磨皮，均放最頂部免捲動）
+    // Tab 4: 人像（皮膚強度 -> 美白 -> 磨皮 置頂）
     var selDetails = $("selDetails");
     if (selDetails) {
       var whitenRow = $("whiten") ? $("whiten").closest(".row") : null;
@@ -125,7 +154,14 @@
       panes.skin.appendChild(selDetails);
     }
 
-    // 分配 Pro Groups（基本 / 顏色+HSL / 細節 / 效果）
+    // Tab 5: 細節（水下散射去霧＋點消微粒置頂）
+    var dehazeSpotBlock = $("proDehazeSpotBlock");
+    if (dehazeSpotBlock) panes.detail.appendChild(dehazeSpotBlock);
+
+    // Tab 6: 構圖（裁剪比例＋水平拉直＋旋轉翻轉）
+    var cropBlock = $("proCropBlock");
+    if (cropBlock) panes.crop.appendChild(cropBlock);
+
     var proHost = $("proGroups");
     if (proHost) {
       var groups = Array.prototype.slice.call(proHost.querySelectorAll("details.sel"));
@@ -142,6 +178,10 @@
         } else if (title.indexOf("顏色") >= 0 || title.indexOf("色彩") >= 0 || det.querySelector(".hsl-chips")) {
           panes.color.appendChild(det);
         } else if (title.indexOf("細節") >= 0) {
+          var subD = document.createElement("div");
+          subD.className = "sub-section-title";
+          subD.textContent = "銳化與降噪";
+          panes.detail.appendChild(subD);
           panes.detail.appendChild(det);
         } else if (title.indexOf("效果") >= 0) {
           var sub2 = document.createElement("div");
@@ -155,7 +195,6 @@
       });
     }
 
-    // 隱藏舊的零散說明節點，只呈現 5 大分頁容器
     Array.prototype.slice.call(controls.children).forEach(function (ch) {
       ch.style.display = "none";
     });
@@ -163,7 +202,6 @@
       controls.appendChild(panes[k]);
     });
 
-    // 底部 5 個 Tab 切換
     var tabs = document.querySelectorAll(".ios-tab[data-tab]");
     tabs.forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -185,9 +223,12 @@
   }
 
   function exitToHome() {
+    if (isExporting()) return;
     haptic("light");
-    var exportDialog = $("exportDialog");
-    if (exportDialog && exportDialog.open) exportDialog.close();
+    ["exportDialog", "moreMenuDialog", "appInfoModal"].forEach(function (id) {
+      var d = $(id);
+      if (d && d.open) d.close();
+    });
 
     var dz = $("dropzone");
     var stage = $("stage");
@@ -197,30 +238,36 @@
     var dlResult = $("dlResult");
     var sampleHint = $("sampleHint");
 
-    if (stage) stage.classList.add("hidden");
+    if (stage) {
+      stage.classList.add("hidden");
+      stage.classList.remove("cropping", "spot-healing");
+    }
     if (controls) controls.classList.add("hidden");
     if (actions) actions.classList.add("hidden");
     if (rawBadge) rawBadge.classList.add("hidden");
     if (dlResult) dlResult.classList.add("hidden");
     if (sampleHint) sampleHint.classList.remove("on");
     if (dimPill) dimPill.classList.add("hidden");
-    if (dz) dz.classList.remove("hidden");
 
+    if (window.__UW_EXT__) {
+      if (typeof window.__UW_EXT__.setHistVisible === "function") window.__UW_EXT__.setHistVisible(false);
+      if (typeof window.__UW_EXT__.resetForNewPhoto === "function") window.__UW_EXT__.resetForNewPhoto();
+    }
+    if (typeof window.__UW_EXIT_HOOK__ === "function") {
+      window.__UW_EXIT_HOOK__();
+    } else if (typeof window.__UW_RELEASE_HOOK__ === "function") {
+      window.__UW_RELEASE_HOOK__();
+    }
+
+    if (dz) dz.classList.remove("hidden");
     document.body.classList.remove("editor-active");
     document.body.classList.remove("dock-compact");
   }
 
   function bindNativeShellEvents() {
-    // 在 canvas-zone 加入尺寸顯示膠囊
-    var zone = document.querySelector(".canvas-zone");
-    if (zone && !$("dimPill")) {
-      dimPill = document.createElement("div");
-      dimPill.id = "dimPill";
-      dimPill.className = "dim-pill hidden";
-      zone.appendChild(dimPill);
-    }
+    dimPill = $("dimPill");
+    var frameWrap = $("canvasStageWrap");
 
-    // 1. 監聽 #dropzone / #stage / #resultCanvas 變化，自動切換模式並重算完整相片尺寸
     var dz = $("dropzone");
     var resCanvas = $("resultCanvas");
     function syncEditorMode() {
@@ -244,13 +291,12 @@
         requestAnimationFrame(fitStageCanvas);
       }).observe(resCanvas, { attributes: true, attributeFilter: ["width", "height"] });
     }
-    if (zone && typeof ResizeObserver !== "undefined") {
+    if (frameWrap && typeof ResizeObserver !== "undefined") {
       new ResizeObserver(function () {
         requestAnimationFrame(fitStageCanvas);
-      }).observe(zone);
+      }).observe(frameWrap);
     }
 
-    // 2. 同步模型狀態文字
     var mStatus = $("modelStatus");
     var mText = $("modelStatusText");
     var homePill = $("homeEnginePill");
@@ -267,9 +313,10 @@
         homePill.classList.toggle("error", !!isErr);
         homePillText.textContent = isReady ? "AI 離線引擎就緒" : txt;
       }
-      if (navStatus) {
+      if (navStatus && !(window.__UW_EXT__ && window.__UW_EXT__.isSpotMode())) {
+        var inCrop = $("stage") && $("stage").classList.contains("cropping");
         navStatus.classList.toggle("busy", !!isBusy);
-        navStatus.textContent = isReady ? "拖動中線對比原圖" : txt;
+        navStatus.textContent = isBusy ? txt : (inCrop ? "調整裁剪比例與水平角度" : "拖動中線對比原圖");
       }
     }
     if (mStatus) {
@@ -279,27 +326,60 @@
       syncStatus();
     }
 
-    // 3. 頂部原生導航列按鈕：‹ 返回（真正回首頁）/ ↺ 重置 / 換相 / 導出
+    // 頂欄：‹ 返回 / ••• 更多選單（換相、重置全部、私隱說明）/ 導出
     var navBack = $("navBackBtn");
-    var navReset = $("navResetBtn");
-    var navSwap = $("navSwapBtn");
+    var navMore = $("navMoreBtn");
     var navExport = $("navExportBtn");
+    var moreDialog = $("moreMenuDialog");
+    var moreClose = $("moreDialogClose");
+    var moreSwapBtn = $("moreSwapBtn");
+    var moreResetBtn = $("moreResetBtn");
+    var moreInfoBtn = $("moreInfoBtn");
     var exportDialog = $("exportDialog");
     var exportClose = $("exportDialogClose");
 
     if (navBack) navBack.addEventListener("click", exitToHome);
-    if (navReset) navReset.addEventListener("click", function () {
-      haptic("medium");
-      var orig = $("resetBtn");
-      if (orig) orig.click();
-    });
-    if (navSwap) navSwap.addEventListener("click", function () {
-      haptic("light");
-      var fi = $("fileInput");
-      if (fi) fi.click();
-    });
 
-    // 將真實 #actions 與 #dlResult 移入原生 <dialog id="exportDialog">
+    if (navMore && moreDialog) {
+      navMore.addEventListener("click", function () {
+        haptic("light");
+        if (typeof moreDialog.showModal === "function") moreDialog.showModal();
+        else moreDialog.setAttribute("open", "");
+      });
+    }
+    if (moreClose && moreDialog) {
+      moreClose.addEventListener("click", function () { haptic("light"); moreDialog.close(); });
+    }
+    if (moreSwapBtn) {
+      moreSwapBtn.addEventListener("click", function () {
+        if (isExporting()) return;
+        haptic("light");
+        if (moreDialog && moreDialog.open) moreDialog.close();
+        var fi = $("fileInput");
+        if (fi) fi.click();
+      });
+    }
+    if (moreResetBtn) {
+      moreResetBtn.addEventListener("click", function () {
+        if (isExporting()) return;
+        haptic("medium");
+        if (moreDialog && moreDialog.open) moreDialog.close();
+        var orig = $("resetBtn");
+        if (orig) orig.click();
+      });
+    }
+    if (moreInfoBtn) {
+      moreInfoBtn.addEventListener("click", function () {
+        haptic("light");
+        if (moreDialog && moreDialog.open) moreDialog.close();
+        var infoD = $("appInfoModal");
+        if (infoD) {
+          if (typeof infoD.showModal === "function") infoD.showModal();
+          else infoD.setAttribute("open", "");
+        }
+      });
+    }
+
     var exportHost = $("exportSheetBody");
     var actions = $("actions");
     var dlResult = $("dlResult");
@@ -309,18 +389,19 @@
     if (navExport && exportDialog) {
       navExport.addEventListener("click", function () {
         haptic("light");
+        if (typeof window.__UW_UPDATE_DL_NOTES__ === "function") window.__UW_UPDATE_DL_NOTES__();
         if (typeof exportDialog.showModal === "function") exportDialog.showModal();
         else exportDialog.setAttribute("open", "");
       });
     }
     if (exportClose && exportDialog) {
       exportClose.addEventListener("click", function () {
+        if (isExporting()) return;
         haptic("light");
         exportDialog.close();
       });
     }
 
-    // 4. 原生資訊與私隱 <dialog id="appInfoModal">
     var infoBtn = $("homeInfoBtn");
     var infoDialog = $("appInfoModal");
     var infoClose = $("appInfoClose");
@@ -332,31 +413,28 @@
       });
     }
     if (infoClose && infoDialog) {
-      infoClose.addEventListener("click", function () {
-        haptic("light");
-        infoDialog.close();
-      });
+      infoClose.addEventListener("click", function () { haptic("light"); infoDialog.close(); });
     }
 
-    // 5. Dock 頂部把手：點一下收起／展開面板放大睇全圖，並重算畫布比例
+    // Dock 頂部把手（含鍵盤無障礙支持）
     var grabber = $("dockGrabber");
     if (grabber) {
-      grabber.addEventListener("click", function () {
+      function toggleDock() {
         haptic("light");
         document.body.classList.toggle("dock-compact");
         setTimeout(fitStageCanvas, 40);
+      }
+      grabber.addEventListener("click", toggleDock);
+      grabber.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggleDock(); }
       });
     }
 
-    // 6. RAW Badge 點一下展開詳細說明
     var rawBadge = $("rawBadge");
     if (rawBadge) {
-      rawBadge.addEventListener("click", function () {
-        rawBadge.classList.toggle("expanded");
-      });
+      rawBadge.addEventListener("click", function () { rawBadge.classList.toggle("expanded"); });
     }
 
-    // 7. 首頁主按鈕（選相）與「試用範例潛水相」按鈕
     var pickBtn = $("heroPickBtn");
     if (pickBtn) {
       pickBtn.addEventListener("click", function (ev) {
@@ -372,9 +450,10 @@
       sampleBtn.addEventListener("click", async function (ev) {
         ev.stopPropagation();
         haptic("medium");
-        var origText = sampleBtn.textContent;
+        var labelSpan = sampleBtn.querySelector(".btn-label");
+        var origText = labelSpan ? labelSpan.textContent : sampleBtn.textContent;
         sampleBtn.disabled = true;
-        sampleBtn.textContent = "⏳ 載入範例潛水相…";
+        if (labelSpan) labelSpan.textContent = "載入範例潛水相…";
         try {
           var res = await fetch("./sample-dive.jpg");
           if (!res.ok) throw new Error("無法載入範例相片");
@@ -387,12 +466,12 @@
             fi.files = dt.files;
             fi.dispatchEvent(new Event("change"));
           }
+          if (labelSpan) labelSpan.textContent = origText;
         } catch (err) {
-          sampleBtn.textContent = "載入失敗，請直接選取相片";
-          setTimeout(function () { sampleBtn.textContent = origText; }, 2200);
+          if (labelSpan) labelSpan.textContent = "載入失敗，請直接選取相片";
+          setTimeout(function () { if (labelSpan) labelSpan.textContent = origText; }, 2200);
         } finally {
           sampleBtn.disabled = false;
-          sampleBtn.textContent = origText;
         }
       });
     }

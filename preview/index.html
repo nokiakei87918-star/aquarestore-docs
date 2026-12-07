@@ -350,15 +350,28 @@
         </button>
       </div>
 
-      <!-- 原生編輯器頂部毛玻璃導航列（選相後顯示） -->
+      <!-- 原生編輯器頂部暗房導航列（Apple-native 無框按鈕，>=40px 舒適觸控區） -->
       <nav class="ios-navbar" aria-label="編輯器工具列">
         <div class="nav-left">
-          <button class="nav-pill-btn" id="navBackBtn" type="button">‹ 返回</button>
-          <button class="nav-pill-btn icon-only" id="navResetBtn" type="button" aria-label="重置所有微調" title="重置所有微調">↺</button>
+          <button class="nav-ghost-btn" id="navBackBtn" type="button" aria-label="返回主畫面">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            <span>返回</span>
+          </button>
+          <button class="nav-ghost-btn" id="navUndoBtn" type="button" aria-label="撤銷上一步" title="撤銷 (Undo)" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>
+          </button>
+          <button class="nav-ghost-btn" id="navRedoBtn" type="button" aria-label="重做下一步" title="重做 (Redo)" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"></path><path d="M4 20v-7a4 4 0 0 1 4-4h12"></path></svg>
+          </button>
         </div>
         <div class="nav-center-status" id="navCenterStatus">拖動中線對比原圖</div>
         <div class="nav-right">
-          <button class="nav-pill-btn" id="navSwapBtn" type="button">換相</button>
+          <button class="nav-ghost-btn" id="navHistBtn" type="button" aria-label="顯示或隱藏 RGB 直方圖" title="RGB 直方圖">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18"/><path d="M5 20V14"/><path d="M9 20V8"/><path d="M13 20V11"/><path d="M17 20V5"/><path d="M21 20V13"/></svg>
+          </button>
+          <button class="nav-ghost-btn" id="navMoreBtn" type="button" aria-label="更多選項" title="更多選項">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+          </button>
           <button class="nav-export-btn" id="navExportBtn" type="button">導出</button>
         </div>
       </nav>
@@ -370,9 +383,9 @@
           <h2 class="hero-title">水下調色</h2>
           <p class="hero-sub">AquaRestore · 本機離線 AI 水下色彩還原</p>
           <div class="hero-chips">
-            <span class="hero-chip">Shallow-UWnet AI</span>
-            <span class="hero-chip">16-bit Sony RAW</span>
-            <span class="hero-chip">人像皮膚選區</span>
+            <span class="hero-chip">AI 還原</span>
+            <span class="hero-chip">16-bit RAW</span>
+            <span class="hero-chip">人像美膚</span>
           </div>
           <button class="hero-cta-primary" id="heroPickBtn" type="button">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -382,31 +395,55 @@
             </svg>
             <span>從相簿或檔案選取相片</span>
           </button>
-          <button class="hero-cta-secondary" id="trySampleBtn" type="button">🌊 試用範例潛水相（一鍵體驗 AI）</button>
+          <button class="hero-cta-secondary" id="trySampleBtn" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path>
+            </svg>
+            <span class="btn-label">試用範例潛水相片</span>
+          </button>
           <label class="ios-switch-card" onclick="event.stopPropagation()">
             <span class="ios-switch-meta">
               <strong>RAW 全尺寸解碼（Sony .ARW）</strong>
-              <span>預設半尺寸快 4 倍；開啟則輸出完整原生解像度</span>
+              <span>預設半尺寸快 4 倍；開啟輸出完整解像度</span>
             </span>
             <input type="checkbox" id="rawFullToggle" class="ios-switch" />
           </label>
-          <div class="hero-footnote">100% 裝置本機離線運算 · 相片絕不上傳 · Engine v11.2</div>
+          <div class="hero-footnote">100% 裝置本機離線運算 · 相片絕不上傳</div>
         </div>
       </div>
-      <input type="file" id="fileInput" accept=".arw,.jpg,.jpeg,image/jpeg,image/heic,image/heif,image/png,image/*" class="hidden" />
+      <input type="file" id="fileInput" accept=".arw,.jpg,.jpeg,.heic,.heif,.png,image/jpeg,image/heic,image/heif,image/png,image/*" class="hidden" />
 
-      <!-- 三段式編輯工作台：中間固定大畫布 + 底部原生 5 Tab 面板 -->
+      <!-- 三段式編輯工作台：中間固定大畫布 + 底部原生 6 Tab 面板 -->
       <div class="workspace" id="workspace">
       <div class="canvas-zone">
-        <div class="stage hidden sticky" id="stage">
-          <canvas class="result" id="resultCanvas"></canvas>
-          <canvas class="orig" id="origCanvas"></canvas>
-          <div class="tag l">原圖</div>
-          <div class="tag r">還原</div>
-          <div class="divider" id="divider"></div>
+        <div class="hist-overlay hidden" id="histOverlay" aria-label="即時 RGB 直方圖">
+          <span class="hist-label">RGB 直方圖</span>
+          <canvas id="histCanvas" width="152" height="40"></canvas>
         </div>
-        <div class="rawbadge hidden" id="rawBadge"></div>
-        <div class="sample-hint" id="sampleHint">💧 取樣模式：點選相片中最白或中性灰位置作為白平衡基準</div>
+        <div class="canvas-stage-wrap" id="canvasStageWrap">
+          <div class="stage hidden sticky" id="stage">
+            <canvas class="result" id="resultCanvas"></canvas>
+            <div class="orig-clip" id="origClipWrap">
+              <canvas class="orig" id="origCanvas"></canvas>
+            </div>
+            <div class="crop-overlay" id="cropOverlay" aria-hidden="true">
+              <div class="crop-frame-box" id="cropFrameBox">
+                <span class="grid-v1"></span><span class="grid-v2"></span>
+                <span class="grid-h1"></span><span class="grid-h2"></span>
+                <span class="crop-corner tl"></span><span class="crop-corner tr"></span>
+                <span class="crop-corner bl"></span><span class="crop-corner br"></span>
+              </div>
+            </div>
+            <div class="tag l">原圖</div>
+            <div class="tag r">還原</div>
+            <div class="divider" id="divider"></div>
+          </div>
+          <div class="sample-hint" id="sampleHint">取樣模式：點選相片中最白或中性灰位置作為白平衡基準</div>
+        </div>
+        <div class="canvas-meta-bar">
+          <div class="rawbadge hidden" id="rawBadge"></div>
+          <div class="dim-pill hidden" id="dimPill"></div>
+        </div>
       </div>
 
       <!-- 控制區（底部原生 Dock） -->
@@ -423,14 +460,14 @@
           <span class="val" id="aiStrengthVal">100%</span>
         </div>
         <div class="btnrow">
-          <button class="btn" id="aiReoptBtn" type="button">🤖 用 AI 重新還原（由原圖）</button>
-          <button class="btn" id="aiAutoBtn" type="button">✨ AI 自動微調</button>
+          <button class="btn" id="aiReoptBtn" type="button">用 AI 重新還原</button>
+          <button class="btn" id="aiAutoBtn" type="button">AI 自動微調</button>
         </div>
-        <div class="note">AI 重新還原：返去原圖重新跑一次 AI，撳幾多次結果都一樣，唔會疊加、唔會越跑越過火。AI 自動微調：分析相片，自動設定一組參數。</div>
+        <div class="note">AI 重新還原會由原始相片重新運算，不會重複疊加；AI 自動微調會分析色偏與亮度並建議參數。</div>
 
         <h2>手動微調</h2>
         <div class="btnrow">
-          <button class="btn" id="wbBtn" type="button">💧 水滴白平衡取樣</button>
+          <button class="btn" id="wbBtn" type="button">水滴白平衡取樣</button>
           <span class="swatch" id="wbSwatch"></span>
           <button class="btn" id="wbClearBtn" type="button" disabled>清除白平衡</button>
         </div>
@@ -463,12 +500,12 @@
 
         <!-- v4: 選擇性調整 -->
         <details class="sel" id="selDetails" open>
-          <summary>🎯 選擇性調整（皮膚選區）</summary>
+          <summary>選擇性調整（皮膚選區）</summary>
           <div class="sel-body">
-            <div class="sel-sub">🤚 皮膚選區白平衡</div>
+            <div class="sel-sub">皮膚選區白平衡</div>
             <div class="btnrow">
-              <button class="btn" id="skinBtn" type="button">🤚 皮膚選區：開</button>
-              <button class="btn" id="skinMaskBtn" type="button">👁️ 睇皮膚範圍</button>
+              <button class="btn" id="skinBtn" type="button">皮膚選區：開</button>
+              <button class="btn" id="skinMaskBtn" type="button">顯示皮膚範圍</button>
             </div>
             <div class="row">
               <label for="skinStrength">皮膚強度</label>
@@ -476,40 +513,99 @@
               <span class="val" id="skinStrengthVal">70%</span>
             </div>
             <div class="row">
-              <label for="smoothSkin">✨ 磨皮 <span class="pro-lock-badge" style="display:none">🔒 支持解鎖</span></label>
+              <label for="smoothSkin">磨皮 <span class="pro-lock-badge" style="display:none">支持解鎖</span></label>
               <input type="range" id="smoothSkin" min="0" max="100" step="1" value="0" />
               <span class="val" id="smoothSkinVal">0%</span>
             </div>
-            <div class="note">美白與磨皮只喺 AI 皮膚選區內生效，去青綠偏色、提亮膚色同柔滑膚質，背景海色完全唔受影響。</div>
-            <div class="note" id="skinNote">AI 人物分割（PP-HumanSeg）＋膚色分析：先認人，再喺人物範圍入面揀皮膚，只將皮膚區拉向中性，背景唔郁。如果偵測到皮膚少過 0.1%，會自動停用。</div>
+            <div class="note">美白與磨皮僅於 AI 皮膚選區內生效，柔滑並提亮自然膚色，海水與背景色彩不受影響。</div>
+            <div class="note" id="skinNote">AI 人物分割（PP-HumanSeg）與膚色分析：僅於人物皮膚區域修正偏色，背景維持不變。若未偵測到足夠皮膚將自動停用。</div>
 
           </div>
         </details>
+
+        <!-- 功能 5：水下散射去霧（Dehaze）＋ 手指點消浮游微粒（Backscatter） -->
+        <div id="proDehazeSpotBlock">
+          <div class="row">
+            <label for="p_dehaze">去散射霧</label>
+            <input type="range" id="p_dehaze" min="0" max="100" step="1" value="0" />
+            <span class="val" id="p_dehazeVal">0</span>
+          </div>
+          <div class="sub-section-title">水下懸浮微粒修補（Backscatter 點消）</div>
+          <div class="btnrow">
+            <button class="btn" id="spotModeBtn" type="button">開啟手指點消微粒</button>
+          </div>
+          <div class="chip-row" aria-label="點消筆刷大小">
+            <span class="chip-label">筆刷：</span>
+            <button class="mini-chip brush-chip" type="button" data-r="0.009">細</button>
+            <button class="mini-chip brush-chip active" type="button" data-r="0.015">中</button>
+            <button class="mini-chip brush-chip" type="button" data-r="0.025">大</button>
+            <button class="mini-chip" id="spotUndoBtn" type="button" disabled>退一點</button>
+            <button class="mini-chip" id="spotClearBtn" type="button" disabled>清除</button>
+          </div>
+          <div class="note" id="spotCountNote">開啟後直接點按相片上的白色懸浮微粒即可無痕修補，原始相片維持不變。</div>
+        </div>
+
+        <!-- 功能 4：非破壞性裁剪比例 / 水平拉直 / 旋轉 / 翻轉 -->
+        <div id="proCropBlock">
+          <div class="chip-row" aria-label="裁剪比例">
+            <button class="mini-chip ratio-chip active" type="button" data-ratio="orig">原比例</button>
+            <button class="mini-chip ratio-chip" type="button" data-ratio="1:1">1:1</button>
+            <button class="mini-chip ratio-chip" type="button" data-ratio="4:5">4:5 IG</button>
+            <button class="mini-chip ratio-chip" type="button" data-ratio="3:4">3:4</button>
+            <button class="mini-chip ratio-chip" type="button" data-ratio="16:9">16:9</button>
+            <button class="mini-chip ratio-chip" type="button" data-ratio="9:16">9:16</button>
+          </div>
+          <div class="row">
+            <label for="geoAngle">水平拉直</label>
+            <input type="range" id="geoAngle" min="-15" max="15" step="0.5" value="0" />
+            <span class="val" id="geoAngleVal">0.0°</span>
+          </div>
+          <div class="btnrow">
+            <button class="btn" id="geoRotBtn" type="button">旋轉 90°</button>
+            <button class="btn" id="geoFlipBtn" type="button">水平翻轉</button>
+            <button class="btn" id="geoResetBtn" type="button">重置構圖</button>
+          </div>
+          <div class="note">水平拉直會自動微幅放大以消除四角黑邊；所有裁剪與旋轉於導出全解像度精準套用，原圖維持不變。</div>
+        </div>
       </section>
 
       <div class="actions hidden" id="actions">
         <div class="dltiers" role="radiogroup" aria-label="導出畫質">
-          <label class="dltier"><input type="radio" name="dlTier" value="mobile" checked /> 📱 手機高清 <small id="dlMobileNote">最長邊 2400px・JPEG 0.95</small></label>
-          <label class="dltier"><input type="radio" name="dlTier" value="max" /> 🖼 最高畫質 <small id="dlMaxNote">原圖尺寸・JPEG 1.0</small></label>
+          <label class="dltier">
+            <input type="radio" name="dlTier" value="mobile" checked />
+            <span class="dltier-title">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+              手機高清
+            </span>
+            <small id="dlMobileNote">最長邊 2400px · JPEG 95%</small>
+          </label>
+          <label class="dltier">
+            <input type="radio" name="dlTier" value="max" />
+            <span class="dltier-title">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><path d="M21 15l-5-4.5L11 15l-3-2.5L3 17"></path></svg>
+              最高畫質
+            </span>
+            <small id="dlMaxNote">完整解像度 · JPEG 100%</small>
+          </label>
         </div>
-        <button class="btn primary" id="downloadBtn" type="button">⬇ 導出相片（手機高清）</button>
-        <button class="btn" id="resetBtn" type="button">↺ 重置微調</button>
+        <button class="btn primary" id="downloadBtn" type="button">導出相片（手機高清）</button>
+        <button class="btn" id="resetBtn" type="button">重置微調</button>
         <button class="btn" id="newPhotoBtn" type="button">換一張相</button>
       </div>
 
-      <!-- 原生底部 5 大分類 Tab Bar -->
+      <!-- 原生底部 6 大分類 Tab Bar -->
       <div class="ios-tabbar" role="tablist" aria-label="修圖分類">
         <button class="ios-tab active" type="button" role="tab" aria-selected="true" data-tab="ai">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M5 19l.9 2.1L8 22l-2.1.9L5 25l-.9-2.1L2 22l2.1-.9L5 19z" transform="scale(.75) translate(5 2)"/></svg>
-          <span>AI 還原</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+          <span>AI</span>
         </button>
         <button class="ios-tab" type="button" role="tab" aria-selected="false" data-tab="basic">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
           <span>基礎</span>
         </button>
         <button class="ios-tab" type="button" role="tab" aria-selected="false" data-tab="color">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.3"/><circle cx="15" cy="10" r="1.3"/><circle cx="12" cy="15" r="1.3"/></svg>
-          <span>色彩 HSL</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4.5"/><circle cx="8.5" cy="14.5" r="4.5"/><circle cx="15.5" cy="14.5" r="4.5"/></svg>
+          <span>色彩</span>
         </button>
         <button class="ios-tab" type="button" role="tab" aria-selected="false" data-tab="skin">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20c1.4-3.6 4.1-5.5 7-5.5s5.6 1.9 7 5.5"/></svg>
@@ -518,6 +614,10 @@
         <button class="ios-tab" type="button" role="tab" aria-selected="false" data-tab="detail">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 16H4L12 3z"/></svg>
           <span>細節</span>
+        </button>
+        <button class="ios-tab" type="button" role="tab" aria-selected="false" data-tab="crop">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+          <span>構圖</span>
         </button>
       </div>
       </div><!-- /side -->
@@ -556,7 +656,7 @@
             <li><strong>一次支持、永久有效</strong>：透過 Apple App Store 內購安全驗權，潛水船上 100% 離線照用，換新 iPhone 可隨時免費恢復購買。</li>
           </ul>
           <div class="support-actions">
-            <button class="btn primary" id="supportBuyBtn" type="button" style="width:100%">☕ 支持作者並永久解鎖（US$1.99）</button>
+            <button class="btn primary" id="supportBuyBtn" type="button" style="width:100%">支持作者並永久解鎖</button>
             <button class="btn" id="supportRestoreBtn" type="button" style="width:100%">↺ 恢復購買（Restore Purchases）</button>
             <button class="btn" id="supportCloseBtn" type="button" style="width:100%;opacity:.82">先繼續用免費功能</button>
           </div>
@@ -564,12 +664,39 @@
         </div>
       </div>
 
+      <!-- 原生更多選項表單 (••• Action Sheet) -->
+      <dialog class="ios-sheet" id="moreMenuDialog" closedby="any" aria-labelledby="moreDialogTitle">
+        <div class="sheet-top-grabber"></div>
+        <div class="sheet-header">
+          <h1 id="moreDialogTitle">更多選項</h1>
+          <button class="sheet-close-btn" id="moreDialogClose" type="button" aria-label="關閉選單">
+            <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <div class="action-sheet-list">
+          <button class="action-sheet-item" id="moreSwapBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2.5"></rect><circle cx="8.5" cy="10" r="1.5"></circle><path d="M21 16l-5-4.5L11 16l-3-2.5L3 18"></path></svg>
+            <span>換一張相片</span>
+          </button>
+          <button class="action-sheet-item danger" id="moreResetBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>
+            <span>重置全部調整</span>
+          </button>
+          <button class="action-sheet-item" id="moreInfoBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+            <span>私隱聲明與使用說明</span>
+          </button>
+        </div>
+      </dialog>
+
       <!-- 原生導出底部表單 (<dialog> Top-Layer) -->
       <dialog class="ios-sheet" id="exportDialog" closedby="any" aria-labelledby="exportDialogTitle">
         <div class="sheet-top-grabber"></div>
         <div class="sheet-header">
           <h1 id="exportDialogTitle">導出還原相片</h1>
-          <button class="sheet-close-btn" id="exportDialogClose" type="button" aria-label="關閉導出選單">✕</button>
+          <button class="sheet-close-btn" id="exportDialogClose" type="button" aria-label="關閉導出選單">
+            <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
         </div>
         <div id="exportSheetBody"></div>
       </dialog>
@@ -578,15 +705,18 @@
       <dialog class="ios-sheet" id="appInfoModal" closedby="any" aria-labelledby="appInfoTitle">
         <div class="sheet-top-grabber"></div>
         <div class="sheet-header">
-          <h1 id="appInfoTitle">🔒 私隱聲明與使用說明</h1>
-          <button class="sheet-close-btn" id="appInfoClose" type="button" aria-label="關閉說明">✕</button>
+          <h1 id="appInfoTitle">私隱聲明與使用說明</h1>
+          <button class="sheet-close-btn" id="appInfoClose" type="button" aria-label="關閉說明">
+            <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
         </div>
         <p style="font-size:13.5px;line-height:1.7;color:var(--ios-dim);margin-top:0"><strong>零資料收集（Data Not Collected）</strong>：水下調色 AquaRestore 內置 Shallow-UWnet 水下增強模型、PP-HumanSeg 人物分割模型與 LibRaw 16-bit RAW 引擎，完全於本機離線運算，無帳號、無廣告、無追蹤。</p>
-        <ul style="font-size:13px;line-height:1.7;color:var(--ios-dim);padding-left:18px;margin:10px 0 6px">
-          <li><strong>相片私隱</strong>：所有 JPEG、HEIC 及 Sony ARW 只在裝置本地處理，永不上傳任何伺服器。</li>
+        <ul style="font-size:13px;line-height:1.7;color:var(--ios-dim);padding-left:18px;margin:10px 0 8px">
+          <li><strong>相片私隱</strong>：所有 JPEG、HEIC、PNG 及 Sony ARW 只在裝置本地處理，永不上傳任何伺服器。</li>
           <li><strong>相簿權限</strong>：僅於按下「導出相片」時請求「只加入照片」權限，完整保留 EXIF 存回相簿。</li>
           <li><strong>潛水離線使用</strong>：飛行模式與船宿無訊號環境下打開即用。</li>
         </ul>
+        <p style="font-size:11.5px;color:var(--ios-muted);margin:10px 0 0">AquaRestore v1.0 · 核心引擎 v11.2 · 全功能本機離線版</p>
       </dialog>
     </div>
 
@@ -726,7 +856,8 @@
       var out = ["aiStrength", "temp", "tint", "bright", "whiten", "skinStrength", "smoothSkin"];
       var nodes = document.querySelectorAll('#controls input[type="range"]');
       for (var i = 0; i < nodes.length; i++) {
-        if (nodes[i].id && out.indexOf(nodes[i].id) < 0) out.push(nodes[i].id);
+        var id = nodes[i].id;
+        if (id && id !== "p_dehaze" && id !== "geoAngle" && out.indexOf(id) < 0) out.push(id);
       }
       return out;
     }
@@ -970,23 +1101,28 @@
     }
 
     /* ============ 上傳 ============ */
-    // v11.0: 導入範圍收窄為 ARW（Sony RAW）與 JPEG。TIFF／PNG／WebP／其他 RAW 一律擋。
+    // iOS 版支援 Sony ARW、JPEG、iPhone 原生 HEIC/HEIF 及 PNG。
     function isAllowedImport(name, mime) {
       var n = (name || "").toLowerCase();
+      var m = (mime || "").toLowerCase();
       if (/\.(jpe?g)$/i.test(n)) return "jpeg";
       if (/\.arw$/i.test(n)) return "arw";
-      // 冇副檔名（貼上剪貼簿）時靠 MIME 判
-      if (!/\.[a-z0-9]{2,5}$/i.test(n) && mime === "image/jpeg") return "jpeg";
+      if (/\.(heic|heif|png)$/i.test(n)) return "other-img";
+      // 冇副檔名（相簿匯入或剪貼簿）時靠 MIME 判
+      if (!/\.[a-z0-9]{2,5}$/i.test(n)) {
+        if (m === "image/jpeg") return "jpeg";
+        if (m === "image/heic" || m === "image/heif" || m === "image/png") return "other-img";
+      }
       return null;
     }
-    var IMPORT_REJECT = "只支援 ARW（Sony RAW）同 JPEG。TIFF、PNG、WebP 同其他 RAW 格式已經停用，請先轉做 JPEG 再上載。";
+    var IMPORT_REJECT = "支援 JPEG、HEIC、PNG 及 Sony ARW（RAW）格式，請選取受支援的相片檔案。";
     function handleFile(file) {
       if (!file) return;
       var kind = isAllowedImport(file.name, file.type);
       if (!kind) {
         clearError();
         showError(IMPORT_REJECT);
-        setStatus("error", "格式唔支援");
+        setStatus("error", "格式不支援");
         return;
       }
       saveCurrentAdjust(); // v11.0 F-05: 換圖前先記低當前圖嘅調整
@@ -1002,7 +1138,7 @@
       currentKey = name + "|" + (file.size | 0) + "|" + (file.lastModified | 0); // v11.0 F-05: 按圖隔離
       file.__seq = ++loadSeq; // v11.0 P2-8
       sourceExif = null;   // v11.0 F-04: 每個新檔重新取 EXIF
-      if (kind !== "arw") {
+      if (kind === "jpeg") {
         var exifKey = currentKey; // v11.0 P2-2: 只接受同一檔案的 EXIF（防 A 的 EXIF 寫入 B）
         try {
           // 只需 APP1，讀前 64KB 就夠（避免導入瞬間多一次 10–60MB 峰值）
@@ -1014,8 +1150,13 @@
       // v10.6: 記低原檔名做下載檔名（去副檔名＋清洗唔合法字元）
       currentFileBase = (name.replace(/\.[^.]*$/, "").replace(/[\\/:*?"<>|]/g, "_").trim()) || "photo";
       if (kind === "arw") { decodeRAW(file); return; }   // 相機 RAW（只限 ARW）
-      if (file.type && file.type.indexOf("image/") !== 0) {
-        showError("呢個檔案唔係相片，請揀返一張 ARW 或者 JPEG。");
+      if (file.type && file.type.indexOf("image/") !== 0 && file.type !== "application/octet-stream") {
+        failImport("此檔案並非相片，請選取 JPEG、HEIC、PNG 或 Sony ARW。");
+        return;
+      }
+      // HEIC / HEIF / PNG 直接交由系統原生 WebKit 影像解碼，跳過 JPEG 專屬 EOI 檢查
+      if (kind !== "jpeg") {
+        if (file.__seq === loadSeq) loadJpeg(file);
         return;
       }
       // v11.1 P2-3（Ray-2 訂正）：JPEG 完整性檢查——缺少 EOI（FF D9）即代表檔案被截斷。
@@ -1197,6 +1338,9 @@
       setSlider("p_saturation", satV); // v10.7：舊版寫錯 id（"saturation" 唔存在），飽和度永遠 set 唔到
       setSlider("aiStrength", 100);
       requestRender();
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.pushSnapshot === "function") {
+        window.__UW_EXT__.pushSnapshot();
+      }
       setStatus("ok", "AI 自動微調完成（色溫 "+tempV+"、亮度 "+brightV+"）");
     }
     function setSlider(id, v) {
@@ -2019,11 +2163,13 @@
       applyColor(base, p);
       applyDetail(base, p);
       applyEffects(base, p);
+      if (window.__UW_EXT__) window.__UW_EXT__.applyPostPixels(base);
       fastResult.width = w; fastResult.height = h;
       fastResult.getContext("2d").putImageData(base, 0, 0);
       var rctx = resultCanvas.getContext("2d");
       rctx.imageSmoothingEnabled = true;
       rctx.drawImage(fastResult, 0, 0, pvW, pvH);
+      if (window.__UW_EXT__) window.__UW_EXT__.onPreviewRendered();
     }
 
     function renderFull() {
@@ -2085,7 +2231,9 @@
       applyColor(base, p);
       applyDetail(base, p);
       applyEffects(base, p);
+      if (window.__UW_EXT__) window.__UW_EXT__.applyPostPixels(base);
       resultCanvas.getContext("2d").putImageData(base, 0, 0);
+      if (window.__UW_EXT__) window.__UW_EXT__.onPreviewRendered();
     }
 
     function requestRender(fast) {
@@ -2123,9 +2271,13 @@
     // 顯示框逐 px 定位，兩層同一位置、同一縮放、同一比例；分隔線同拖動
     // 座標亦改用相片框（唔再用 stage 框），拉桿先至逐像素對齊。
     // 顯示層修法——origCanvas 數據本身一啲都唔郁（原圖 bit-identical 鐵律）。
-    function imgRect() { return resultCanvas.getBoundingClientRect(); }
+    function imgRect() { return stage.getBoundingClientRect(); }
     function syncOrigBox() {
-      var r = imgRect(), s = stage.getBoundingClientRect();
+      // 原生三段式編輯器中 origCanvas 位於未變換的 #origClipWrap 內並以 top/left 50% + translate(-50%,-50%) 置中，
+      // 與 resultCanvas 共享完全一致的 CSS 變換；不可再用 getBoundingClientRect() 覆寫其幾何，否則旋轉/翻轉會錯位。
+      var clipWrap = $("origClipWrap");
+      if (clipWrap) return;
+      var r = resultCanvas.getBoundingClientRect(), s = stage.getBoundingClientRect();
       origCanvas.style.left = (r.left - s.left) + "px";
       origCanvas.style.top = (r.top - s.top) + "px";
       origCanvas.style.right = "auto";
@@ -2135,20 +2287,24 @@
     }
     function updateCompare() {
       syncOrigBox();
-      var r = imgRect(), s = stage.getBoundingClientRect();
       var pct = comparePos * 100;
-      divider.style.left = (r.left - s.left + comparePos * r.width) + "px";
-      origCanvas.style.clipPath = "inset(0 " + (100 - pct) + "% 0 0)";
+      divider.style.left = pct + "%";
+      var clipTarget = $("origClipWrap") || origCanvas;
+      clipTarget.style.clipPath = "inset(0 " + (100 - pct) + "% 0 0)";
     }
     var dragging = false;
     function stagePos(e) {
-      var r = imgRect();
-      var x = (e.clientX - r.left) / r.width;
+      var r = stage.getBoundingClientRect();
+      var x = (e.clientX - r.left) / Math.max(1, r.width);
       return Math.min(1, Math.max(0, x));
     }
     window.addEventListener("resize", function () { if (origImg || rawMode) updateCompare(); });
     stage.addEventListener("pointerdown", function (e) {
       if (sampling) { sampleAt(e); return; }
+      if (window.__UW_EXT__ && window.__UW_EXT__.isSpotMode()) {
+        window.__UW_EXT__.handleStageTap(e);
+        return;
+      }
       dragging = true;
       try { stage.setPointerCapture(e.pointerId); } catch (err) {}
       comparePos = stagePos(e);
@@ -2169,7 +2325,7 @@
       stage.classList.toggle("sampling", on);
       sampleHint.classList.toggle("on", on);
       wbBtn.classList.toggle("active", on);
-      wbBtn.textContent = on ? "💧 撳相中白色位取樣…" : "💧 水滴白平衡取樣";
+      wbBtn.textContent = on ? "請點按相中白色或灰色位置…" : "水滴白平衡取樣";
     }
     function updateWbUI() {
       wbClearBtn.disabled = !wb;
@@ -2184,9 +2340,17 @@
     function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
     function sampleAt(e) {
       if (!lastBasePv) return;
-      var rect = imgRect(); // v10.12：取樣座標改用相片框（舊用 stage 框，直倒相會採錯像素）
-      var cx = Math.round((e.clientX - rect.left) / rect.width * pvW);
-      var cy = Math.round((e.clientY - rect.top) / rect.height * pvH);
+      var cx, cy;
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.clientToSourceNorm === "function") {
+        var norm = window.__UW_EXT__.clientToSourceNorm(e.clientX, e.clientY);
+        if (!norm) return;
+        cx = Math.round(norm.nx * pvW);
+        cy = Math.round(norm.ny * pvH);
+      } else {
+        var rect = stage.getBoundingClientRect();
+        cx = Math.round((e.clientX - rect.left) / Math.max(1, rect.width) * pvW);
+        cy = Math.round((e.clientY - rect.top) / Math.max(1, rect.height) * pvH);
+      }
       var half = 7, sr = 0, sg = 0, sb = 0, cnt = 0;
       var d = lastBasePv.data;
       for (var y = cy - half; y <= cy + half; y++) {
@@ -2236,16 +2400,16 @@
     /* P1-2／P1-3(b)（Stage 1 步驟 1）：顯示用，只讀 lastSkinPct，唔郁任何皮膚邏輯。
        有皮膚：顯示「皮膚覆蓋率 X.X%」；覆蓋率 ＜1% 或自動停用：加「皮膚範圍細，呢條桿效果有限」。 */
     function updateSkinUI() {
-      skinBtn.textContent = "🤚 皮膚選區：" + (skinOn && !skinAutoOff ? "開" : "關");
+      skinBtn.textContent = "皮膚選區：" + (skinOn && !skinAutoOff ? "開" : "關");
       skinBtn.classList.toggle("active", skinOn && !skinAutoOff);
       if (skinAutoOff) {
-        skinNote.textContent = "⚠️ 偵測唔到足夠皮膚（少過 0.1%），皮膚選區已自動停用。皮膚範圍細，呢條桿效果有限。";
+        skinNote.textContent = "未偵測到足夠皮膚（少於 0.1%），皮膚選區已自動停用。";
       } else if (skinOn && lastSkinPct > 0) {
-        var t = "AI 人物分割（PP-HumanSeg）＋膚色分析：先認人，再喺人物範圍入面揀皮膚，只將皮膚區拉向中性，背景唔郁。皮膚覆蓋率 " + lastSkinPct.toFixed(1) + "%。";
-        if (lastSkinPct < 1) t += "皮膚範圍細，呢條桿效果有限。";
+        var t = "AI 人物分割（PP-HumanSeg）與膚色分析：僅修正人物皮膚偏色，背景維持不變。皮膚覆蓋率 " + lastSkinPct.toFixed(1) + "%。";
+        if (lastSkinPct < 1) t += "皮膚範圍較細，此滑桿效果有限。";
         skinNote.textContent = t;
       } else {
-        skinNote.textContent = "AI 人物分割（PP-HumanSeg）＋膚色分析：先認人，再喺人物範圍入面揀皮膚，只將皮膚區拉向中性，背景唔郁。如果偵測到皮膚少過 0.1%，會自動停用。";
+        skinNote.textContent = "AI 人物分割（PP-HumanSeg）與膚色分析：僅於人物皮膚區域修正偏色，背景維持不變。若未偵測到足夠皮膚將自動停用。";
       }
     }
     skinBtn.addEventListener("click", function () {
@@ -2257,7 +2421,7 @@
     var skinMaskBtn = $("skinMaskBtn");
     skinMaskBtn.addEventListener("click", function () {
       skinMaskView = !skinMaskView;
-      skinMaskBtn.textContent = skinMaskView ? "👁️ 閂皮膚範圍" : "👁️ 睇皮膚範圍";
+      skinMaskBtn.textContent = skinMaskView ? "隱藏皮膚範圍" : "顯示皮膚範圍";
       skinMaskBtn.classList.toggle("active", skinMaskView);
       requestRender();
     });
@@ -2346,7 +2510,7 @@
       return r ? r.value : "mobile";
     }
     function dlTierName(t) { return t === "max" ? "最高畫質" : "手機高清"; }
-    function dlBtnLabel() { return "⬇ 導出相片（" + dlTierName(dlTier()) + "）"; }
+    function dlBtnLabel() { return "導出相片（" + dlTierName(dlTier()) + "）"; }
     /* v11.0 WP2b-1b: 裝置判定的**唯一來源**（引擎 / 手機 / 記憶體三件事一次講清楚）。
        舊版有兩套獨立實作（DL_MAX_UNCAPPED 睇引擎、DEV_TIER 睇 memory），
        兩者會講唔同嘅話：桌面 Firefox 有 navigator.deviceMemory 但值不可靠，
@@ -2407,17 +2571,17 @@
     function updateDlTierNotes() {
       var m = $("dlMobileNote"), x = $("dlMaxNote");
       if (!m || !x) return;
-      var capNote = DL_MAX_UNCAPPED
-        ? "呢部機可出全解像"
-        : "呢部機上限 " + DEV_TIER.exportMP + "MP";
+      var capTag = DL_MAX_UNCAPPED ? "" : (" · 上限 " + DEV_TIER.exportMP + "MP");
       if (!fullW) {
-        m.textContent = "最長邊 2400px・JPEG 0.95";
-        x.textContent = "原圖解像・JPEG 1.0（" + capNote + "）";
+        m.textContent = "最長邊 2400px · JPEG 95%";
+        x.textContent = "完整解像度 · JPEG 100%" + capTag;
         return;
       }
       var dm = dlTierDims("mobile"), dx = dlTierDims("max");
-      m.textContent = "最長邊 2400px → " + dm.tw + "×" + dm.th + "・JPEG 0.95";
-      x.textContent = "原圖解像 → " + dx.tw + "×" + dx.th + "・JPEG 1.0（" + capNote + "）";
+      var gdm = (window.__UW_EXT__ && window.__UW_EXT__.getGeoDims) ? window.__UW_EXT__.getGeoDims(dm.tw, dm.th) : dm;
+      var gdx = (window.__UW_EXT__ && window.__UW_EXT__.getGeoDims) ? window.__UW_EXT__.getGeoDims(dx.tw, dx.th) : dx;
+      m.textContent = gdm.tw + " × " + gdm.th + " · JPEG 95%";
+      x.textContent = gdx.tw + " × " + gdx.th + " · JPEG 100%" + capTag;
     }
     /* ---------- 分條小工具 ---------- */
     // 由來源畫布抽目標尺寸 [ey0,ey1) 行做細畫布（比例映射，blend/合併共用）
@@ -2592,34 +2756,51 @@
       var blendC = document.createElement("canvas");
       var bctx = blendC.getContext("2d", { willReadFrequently: true });
       var total = Math.ceil(th / DL_STRIP), done = 0;
-      for (var y0 = 0; y0 < th; y0 += DL_STRIP) {
-        var y1 = Math.min(th, y0 + DL_STRIP);
-        var ey0 = Math.max(0, y0 - DL_HALO), ey1 = Math.min(th, y1 + DL_HALO);
-        var rows = ey1 - ey0;
-        var baseC = dlBaseStrip(pp, tw, th, ey0, ey1);
-        var aiC = null;
-        if (pp.aiK > 0 && useMerge && mergedC) {
-          aiC = dlStripCanvas(mergedC, tw, th, ey0, ey1);
-        } else if (pp.aiK > 0 && aiFull) {
-          aiC = dlStripCanvas(aiFull, tw, th, ey0, ey1);
+      var completed = false;
+      try {
+        for (var y0 = 0; y0 < th; y0 += DL_STRIP) {
+          var y1 = Math.min(th, y0 + DL_STRIP);
+          var ey0 = Math.max(0, y0 - DL_HALO), ey1 = Math.min(th, y1 + DL_HALO);
+          var rows = ey1 - ey0;
+          var baseC = dlBaseStrip(pp, tw, th, ey0, ey1);
+          var aiC = null;
+          if (pp.aiK > 0 && useMerge && mergedC) {
+            aiC = dlStripCanvas(mergedC, tw, th, ey0, ey1);
+          } else if (pp.aiK > 0 && aiFull) {
+            aiC = dlStripCanvas(aiFull, tw, th, ey0, ey1);
+          }
+          blendC.width = tw; blendC.height = rows;
+          var imgData = blendData(baseC, aiC, tw, rows, pp.aiK, bctx);
+          if (dSkin) applySkin(imgData, dSkin, skinStrength, ey0, th);
+          if (dMaskSrc && (pp.whiten > 0 || pp.smoothSkin > 0)) {
+            var mStrip = resampleMaskRows(dMaskSrc.mask, dMaskSrc.mw, dMaskSrc.mh, tw, th, ey0, rows);
+            if (pp.whiten > 0) applyWhiten(imgData, mStrip, pp.whiten);
+            if (pp.smoothSkin > 0) applySmooth(imgData, mStrip, pp.smoothSkin);
+          }
+          applyBasic(imgData, pp);
+          applyColor(imgData, pp);
+          applyDetail(imgData, pp);
+          applyEffects(imgData, pp, ey0, th);
+          if (window.__UW_EXT__ && typeof window.__UW_EXT__.applyDehazeStrip === "function") {
+            window.__UW_EXT__.applyDehazeStrip(imgData);
+          }
+          octx.putImageData(imgData, 0, ey0, 0, y0 - ey0, tw, y1 - y0);
+          done++;
+          if (progress) progress("第 " + done + "/" + total + " 段");
+          await dlNextFrame();
+          if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
         }
-        blendC.width = tw; blendC.height = rows;
-        var imgData = blendData(baseC, aiC, tw, rows, pp.aiK, bctx);
-        if (dSkin) applySkin(imgData, dSkin, skinStrength, ey0, th);
-        if (dMaskSrc && (pp.whiten > 0 || pp.smoothSkin > 0)) {
-          var mStrip = resampleMaskRows(dMaskSrc.mask, dMaskSrc.mw, dMaskSrc.mh, tw, th, ey0, rows);
-          if (pp.whiten > 0) applyWhiten(imgData, mStrip, pp.whiten);
-          if (pp.smoothSkin > 0) applySmooth(imgData, mStrip, pp.smoothSkin);
+        completed = true;
+      } finally {
+        // 無論成功、取消或例外，皆即時釋放分條暫存畫布，防止背景快取取消時洩漏 backing store
+        try { if (mergedC) { mergedC.width = 0; mergedC.height = 0; mergedC = null; } } catch (eMC) {}
+        try { blendC.width = 0; blendC.height = 0; } catch (eBC) {}
+        if (!completed) {
+          try { out.width = 0; out.height = 0; } catch (eOut) {}
         }
-        applyBasic(imgData, pp);
-        applyColor(imgData, pp);
-        applyDetail(imgData, pp);
-        applyEffects(imgData, pp, ey0, th);
-        octx.putImageData(imgData, 0, ey0, 0, y0 - ey0, tw, y1 - y0);
-        done++;
-        if (progress) progress("第 " + done + "/" + total + " 段");
-        await dlNextFrame();
-        if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
+      }
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.applySpotHealCanvas === "function") {
+        window.__UW_EXT__.applySpotHealCanvas(out);
       }
       return out;
     }
@@ -2643,10 +2824,11 @@
     var dlIdleTimer = null;
     function dlCacheKey(tw, th, pp) {
       var wbS = wb ? (wb.r + "," + wb.g + "," + wb.b) : "";
+      var extSig = window.__UW_EXT__ ? window.__UW_EXT__.cacheSig() : "";
       return [photoSeq, tw + "x" + th, JSON.stringify(pp),
         $("skinStrength") ? $("skinStrength").value : "",
         skinOn ? 1 : 0, skinAutoOff ? 1 : 0, wbS,
-        skinCacheKey, gateMaskKey, personSeq, aiPvEv || ""].join("|");
+        skinCacheKey, gateMaskKey, personSeq, aiPvEv || "", extSig].join("|");
     }
     function dlCacheDrop() {
       if (typeof dlCache === "undefined" || !dlCache) return;
@@ -2926,9 +3108,10 @@
       var btn = this;
       var tier = dlTier();
       var dims = dlTierDims(tier);
-      var tw = dims.tw, th = dims.th, scaled = dims.scaled;
+      var srcTw = dims.tw, srcTh = dims.th;
+      var tw = srcTw, th = srcTh, scaled = dims.scaled;
       var q = tier === "max" ? 1.0 : 0.95;
-      var qNote = tier === "max" ? "JPEG 最高畫質" : "JPEG 畫質 95（手機高清）";
+      var qNote = tier === "max" ? "JPEG 100%" : "JPEG 95%";
       btn.disabled = true;
       dlSetLock(true);
       clearError();
@@ -2942,51 +3125,72 @@
         if (tier === "mobile") {
           var key = dlCacheKey(tw, th, pp);
           // v10.10：用緩存前核對級別一致（緩存只會係 mobile 級；max 級一律行分條管線即時計）
-          if (dlCache.key === key && dlCache.tier === tier && dlCache.canvas) {
+          if (dlCache.key === key && dlCache.tier === tier && dlCache.canvas && dlCache.canvas.width > 0 && dlCache.canvas.height > 0) {
             out = dlCache.canvas; dlCache.canvas = null; fromCache = true;
           } else if (dlCache.key === key && dlCache.tier === tier && dlCache.promise) {
-            btn.textContent = "⏳ 等緊背景預備完成…";
-            dlProgState.label = "等緊背景預備完成…"; dlProgState.pct = 5; dlRenderProgress();
+            btn.textContent = "準備背景緩存中…";
+            dlProgState.label = "準備背景緩存中…"; dlProgState.pct = 5; dlRenderProgress();
             var pc = await dlCache.promise;
-            if (pc && dlCacheKey(tw, th, getParams()) === key) { out = pc; fromCache = true; }
+            if (pc && pc.width > 0 && pc.height > 0 && dlCacheKey(tw, th, getParams()) === key) {
+              out = pc;
+              if (dlCache.canvas === pc) dlCache.canvas = null;
+              fromCache = true;
+            }
           }
         }
         rel = dlReleaseBig();
         if (!out) {
           out = await dlBuildStriped(tw, th, pp, function (label) {
-            btn.textContent = "⏳ 導出緊（" + dlTierName(tier) + "）：" + label;
+            btn.textContent = "導出中（" + dlTierName(tier) + "）：" + label;
             var pc = dlProgressFromLabel(label);
             if (pc != null) dlProgState.pct = pc;
-            dlProgState.label = "導出緊（" + dlTierName(tier) + "）：" + label;
+            dlProgState.label = "導出中（" + dlTierName(tier) + "）：" + label;
             dlRenderProgress();
           });
         }
-        btn.textContent = "⏳ 編碼緊 JPG…";
-        dlProgState.label = "編碼緊 JPG…"; dlProgState.pct = 98; dlRenderProgress();
+        var geoApplied = false;
+        if (window.__UW_EXT__ && window.__UW_EXT__.hasActiveGeo()) {
+          var gRes = window.__UW_EXT__.applyExportGeometry(out);
+          out = gRes.canvas;
+          tw = gRes.tw; th = gRes.th;
+          geoApplied = !!gRes.transformed;
+        }
+        btn.textContent = "編碼 JPEG 中…";
+        dlProgState.label = "編碼 JPEG 中…"; dlProgState.pct = 98; dlRenderProgress();
         await dlNextFrame();
         var blob = await dlToBlob(out, q);
         if (!blob) {
-          // 編碼失敗（多數係尺寸/記憶體）：自動再降一級重試，唔好直接死
-          var tw2 = Math.max(1, Math.floor(tw * 0.7)), th2 = Math.max(1, Math.floor(th * 0.7));
+          // 編碼失敗（多數係尺寸/記憶體）：由未裁剪源尺寸 srcTw/srcTh 降級重試，避免二次裁切
+          var rTw = Math.max(1, Math.floor(srcTw * 0.7)), rTh = Math.max(1, Math.floor(srcTh * 0.7));
           scaled = true;
-          btn.textContent = "⏳ 出圖失敗，降至 " + tw2 + "×" + th2 + " 再試…";
-          dlProgState.label = "出圖失敗，降至 " + tw2 + "×" + th2 + " 再試…"; dlProgState.pct = 30; dlRenderProgress();
+          btn.textContent = "記憶體受限，降至 " + rTw + "×" + rTh + " 重試中…";
+          dlProgState.label = "降至 " + rTw + "×" + rTh + " 重試中…"; dlProgState.pct = 30; dlRenderProgress();
           await dlNextFrame();
           try { out.width = 0; out.height = 0; } catch (e) {}
-          out = await dlBuildStriped(tw2, th2, getParams(), null);
-          tw = tw2; th = th2; fromCache = false;
+          out = await dlBuildStriped(rTw, rTh, getParams(), null);
+          if (window.__UW_EXT__ && window.__UW_EXT__.hasActiveGeo()) {
+            var gRes2 = window.__UW_EXT__.applyExportGeometry(out);
+            out = gRes2.canvas;
+            tw = gRes2.tw; th = gRes2.th;
+            geoApplied = !!gRes2.transformed;
+          } else {
+            tw = rTw; th = rTh;
+          }
+          fromCache = false;
           blob = await dlToBlob(out, q);
         }
         if (!blob) {
-          showError("產生下載圖失敗：相片太大，部機記憶體唔夠。試下揀「手機高清」級別，或者用細啲嘅相。");
+          showError("產生導出圖片失敗：相片尺寸過大，請嘗試選用「手機高清」級別再導出。");
           try { out.width = 0; out.height = 0; } catch (e) {}
           return;
         }
         var fname = currentFileBase + "_restored.jpg";
         var sizeMB = (blob.size / 1048576).toFixed(1);
-        var dimNote = tw + "×" + th + ((tw !== fullW || th !== fullH) ? "（原圖 " + fullW + "×" + fullH + (tier === "max" ? "，已按 16MP 上限縮細" : "，已縮細至手機尺寸") + "）" : "（原尺寸）");
-        var metaNote = dlTierName(tier) + " · " + dimNote + " · " + qNote + " · " + sizeMB + " MB";
-        // 兜底圖：無論邊條出檔路成功與否，都顯示出圖俾用戶長按儲存
+        var modeTag = geoApplied
+          ? "已套用裁剪／旋轉"
+          : (scaled ? (tier === "max" ? "上限縮放" : "手機高清") : "完整解像度");
+        var metaNote = tw + " × " + th + " · " + modeTag + " · " + qNote + " · " + sizeMB + " MB";
+        // 預覽成品圖
         if (dlUrl) URL.revokeObjectURL(dlUrl);
         dlUrl = URL.createObjectURL(blob);
         dlImg.src = dlUrl;
@@ -3004,20 +3208,16 @@
             shareBtn.onclick = function () { window.__UW_NATIVE__.shareLastExport(fname); };
           }
           if (nRes && nRes.saved && nRes.via === "photos") {
-            dlText.textContent = "✅ 已儲存至 iPhone 相簿：" + fname + "（" + metaNote + "）。你亦可點下方按鈕直接分享。";
+            dlText.textContent = "已儲存至系統相簿：" + fname + "（" + metaNote + "）。";
           } else if (nRes && nRes.saved && nRes.via === "share") {
-            dlText.textContent = "✅ 已透過系統分享處理：" + fname + "（" + metaNote + "）。若想一鍵直存相簿，請於「設定 → 照片」允許本 App 加入照片。";
+            dlText.textContent = "已透過系統分享完成：" + fname + "（" + metaNote + "）。如需一鍵直存相簿，請於「設定 → 照片」允許加入照片。";
           } else {
-            dlText.textContent = "已完成還原（" + metaNote + "）。點上方「系統分享」按鈕可儲存或傳送相片；如曾拒絕相簿權限，可到 iPhone「設定 → 照片」重新開啟。";
+            dlText.textContent = "已完成還原（" + metaNote + "）。可點按「系統分享」儲存或傳送相片。";
           }
           dlBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
           return;
         }
         // 第 1 路（網頁預覽兜底）：Web Share（iOS 分享表可直接「儲存影像」）
-        // v11.0 P0：**只准手機**走分享。桌面 Chrome（Windows）都有 navigator.share 且
-        // canShare({files}) 回 true → 真實點擊會彈系統分享視窗並卡住，永遠唔會下載。
-        // 之前測試全部用「程式化 click」（無使用者手勢 → share 立即 NotAllowedError →
-        // 落到 a.download），所以一路都測唔到。另加 8 秒超時兜底，唔會再卡死按鈕。
         var shared = false, shareCancelled = false;
         try {
           var file = new File([blob], fname, { type: "image/jpeg" });
@@ -3032,18 +3232,17 @@
           }
         } catch (se) {
           if (se && se.name === "AbortError") shareCancelled = true;
-          // 其他錯誤（手勢過期、超時、桌面不支援）→ 落下一路 a.download
         }
         if (shared) {
-          dlText.textContent = "✅ 完成：" + fname + "（" + metaNote + "）已透過分享儲存。下面係同一張圖，亦可長按儲存。";
+          dlText.textContent = "已儲存：" + fname + "（" + metaNote + "）。";
         } else if (shareCancelled) {
-          dlText.textContent = "已取消分享。下面係完成圖（" + metaNote + "），長按圖片 →「儲存影像」即可存相。";
+          dlText.textContent = "已取消分享（" + metaNote + "）。可點按「導出相片」重新儲存。";
         } else {
           // 第 2 路：傳統 a.download
           var a = document.createElement("a");
           a.href = dlUrl; a.download = fname;
           document.body.appendChild(a); a.click(); a.remove();
-          dlText.textContent = "✅ 完成：" + fname + "（" + metaNote + "）已開始下載。如果冇自動下載，長按下面張圖 →「儲存影像」存相。";
+          dlText.textContent = "已完成導出：" + fname + "（" + metaNote + "）。";
         }
         dlBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
       } catch (e) {
@@ -3435,10 +3634,10 @@
         { id: "p_grain", label: "顆粒", min: 0, max: 100, step: 1, def: 0, suffix: "" }
       ]}
     ];
-    function el(tag, cls, html) {
+    function el(tag, cls, text) {
       var e = document.createElement(tag);
       if (cls) e.className = cls;
-      if (html != null) e.innerHTML = html;
+      if (text != null) e.textContent = text;
       return e;
     }
     function buildProGroups() {
@@ -3507,15 +3706,18 @@
           select("r");
         }
         var br = el("div", "btnrow");
-        var rb = el("button", "btn", "↺ 重設" + g.reset);
+        var rb = el("button", "btn", "重設" + g.reset);
         rb.type = "button";
         (function (rows) {
           rb.addEventListener("click", function () {
             rows.forEach(function (r) {
               var e = $(r.id);
-              if (e) { e.value = r.def; e.dispatchEvent(new Event("input")); }
+              if (e) { e.value = r.def; e.dispatchEvent(new Event("input", { bubbles: true })); }
             });
             requestRender();
+            if (window.__UW_EXT__ && typeof window.__UW_EXT__.pushSnapshot === "function") {
+              window.__UW_EXT__.pushSnapshot();
+            }
           });
         })(g.rows);
         br.appendChild(rb); body.appendChild(br);
@@ -3526,7 +3728,7 @@
       PRO_GROUPS.forEach(function (g) {
         g.rows.forEach(function (r) {
           var e = $(r.id);
-          if (e) { e.value = r.def; e.dispatchEvent(new Event("input")); }
+          if (e) { e.value = r.def; e.dispatchEvent(new Event("input", { bubbles: true })); }
         });
       });
       syncSharpR(); /* P1-3(a)：重設後銳利度返 0，半徑桿要跟住變灰 */
@@ -3971,6 +4173,9 @@
       $("skinStrength").value = 70; $("skinStrengthVal").textContent = "70%";
       $("smoothSkin").value = 0; $("smoothSkinVal").textContent = "0%";
       setSampling(false);
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.resetForNewPhoto === "function") {
+        window.__UW_EXT__.resetForNewPhoto();
+      }
       dropzone.classList.add("hidden");
       stage.classList.remove("hidden");
       controls.classList.remove("hidden");
@@ -3982,11 +4187,33 @@
       // v11.0 F-05: 呢張圖之前調過就恢復，否則回預設（唔再殘留上一張嘅滑桿）
       var _st = perImageState.get(currentKey);
       if (_st) applyAdjust(_st); else resetAdjustDefaults();
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.initBaselineSnapshot === "function") {
+        window.__UW_EXT__.initBaselineSnapshot();
+      }
       if (modelReady) runAI();
       else setStatus("busy", "等緊 AI 模型載入…");
     }
 
     /* ============ 啟動 ============ */
+    window.__UW_RENDER_HOOK__ = function (fast) { requestRender(!!fast); };
+    window.__UW_GET_PHOTO_SEQ__ = function () { return photoSeq; };
+    window.__UW_SKIN_HOOK__ = {
+      get: function () { return !!skinOn; },
+      set: function (v) {
+        if (skinAutoOff && v) { skinAutoOff = false; skinCache = null; }
+        skinOn = !!v;
+        updateSkinUI();
+      }
+    };
+    window.__UW_RELEASE_HOOK__ = releaseHeavyBuffers;
+    window.__UW_IS_EXPORTING__ = function () { return !!dlBusy; };
+    window.__UW_EXIT_HOOK__ = function () {
+      dlCacheDrop();
+      setSampling(false);
+      origImg = null; imgSrc = null; rawMode = false; fullW = 0; fullH = 0;
+      releaseHeavyBuffers();
+    };
+    window.__UW_UPDATE_DL_NOTES__ = updateDlTierNotes;
     buildProGroups(); // v5: 生成專業調整面板
     updateCompare();
     updateDlTierNotes(); // v10.12：開站即顯示呢部機嘅最高畫質上限，唔使等上傳先知
@@ -3995,6 +4222,7 @@
     </script>
     <script src="./native-bridge.js"></script>
     <script src="./native-ui.js"></script>
+    <script src="./pro-tools.js"></script>
     <script>
     /* ============ iOS App Store 原生離線狀態 ============
        全部 AI 模型（Shallow-UWnet + PP-HumanSeg）及 LibRaw 16-bit WASM 均已直接
