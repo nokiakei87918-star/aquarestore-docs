@@ -210,7 +210,7 @@
   function applySpotHealCanvasLocalized(canvas) {
     if (!canvas || !state.spots.length) return;
     var ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
+    if (!ctx) throw new Error("記憶體不足，無法套用微粒修補，請改用「手機高清」再試。");
     var W = canvas.width, H = canvas.height;
     var minDim = Math.min(W, H);
     for (var s = 0; s < state.spots.length; s++) {
@@ -282,7 +282,10 @@
     out.width = box.cw;
     out.height = box.ch;
     var ctx = out.getContext("2d");
-    if (!ctx) return { canvas: srcCanvas, tw: sw, th: sh, transformed: false };
+    if (!ctx) {
+      try { out.width = 0; out.height = 0; } catch (e) {}
+      throw new Error("記憶體不足，無法套用裁剪／旋轉，請改用「手機高清」再試。");
+    }
 
     var fillScale = requiredFillScale(box.rw, box.rh, box.cw, box.ch, state.geo.angle || 0);
     ctx.imageSmoothingEnabled = true;
@@ -382,8 +385,8 @@
     var dimPill = $("dimPill");
     if (dimPill && w > 0 && h > 0 && !dimPill.classList.contains("hidden")) {
       dimPill.textContent = hasActiveGeo()
-        ? (box.cw + " × " + box.ch + (g.ratio !== "orig" ? " (" + g.ratio + ")" : ""))
-        : (w + " × " + h);
+        ? ("預覽 " + box.cw + " × " + box.ch + (g.ratio !== "orig" ? " (" + g.ratio + ")" : ""))
+        : ("預覽 " + w + " × " + h);
     }
   }
 
@@ -771,6 +774,7 @@
         state.geo.ratio = btn.getAttribute("data-ratio") || "orig";
         syncGeoUI();
         updateGeoPreview();
+        if (typeof window.__UW_INVALIDATE_EXPORT__ === "function") window.__UW_INVALIDATE_EXPORT__();
         pushSnapshot();
       });
     });
@@ -780,6 +784,7 @@
         state.geo.angle = parseFloat(geoAngle.value) || 0;
         syncGeoUI();
         updateGeoPreview();
+        if (typeof window.__UW_INVALIDATE_EXPORT__ === "function") window.__UW_INVALIDATE_EXPORT__();
       });
       geoAngle.addEventListener("change", function () { pushSnapshot(); });
     }
@@ -790,6 +795,7 @@
         state.geo.rot90 = (state.geo.rot90 + 90) % 360;
         if (typeof window.__UW_FIT_STAGE__ === "function") window.__UW_FIT_STAGE__();
         updateGeoPreview();
+        if (typeof window.__UW_INVALIDATE_EXPORT__ === "function") window.__UW_INVALIDATE_EXPORT__();
         pushSnapshot();
       });
     }
@@ -800,6 +806,7 @@
         state.geo.flipX = !state.geo.flipX;
         syncGeoUI();
         updateGeoPreview();
+        if (typeof window.__UW_INVALIDATE_EXPORT__ === "function") window.__UW_INVALIDATE_EXPORT__();
         pushSnapshot();
       });
     }
@@ -811,6 +818,7 @@
         syncGeoUI();
         if (typeof window.__UW_FIT_STAGE__ === "function") window.__UW_FIT_STAGE__();
         updateGeoPreview();
+        if (typeof window.__UW_INVALIDATE_EXPORT__ === "function") window.__UW_INVALIDATE_EXPORT__();
         pushSnapshot();
       });
     }

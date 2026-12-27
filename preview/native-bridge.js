@@ -12,8 +12,7 @@
   var cap = typeof window !== "undefined" ? window.Capacitor : null;
   var isNative = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
   var plugins = (cap && cap.Plugins) ? cap.Plugins : {};
-  var lastExportUri = null;
-  var lastExportName = null;
+  var exportArtifact = { uri: null, fileName: null, exportId: 0, sharing: false, pendingDelete: null };
 
   // ---- 收費開關（現階段關閉：全功能免費開放，先打磨好 App；日後決定收費再開啟） ----
   var ENABLE_IAP_GATE = false;
@@ -303,20 +302,33 @@
     return "uw_" + Date.now() + "_" + (clean || "photo") + ".jpg";
   }
 
-  async function cleanupLastCache() {
-    if (!lastExportName || !plugins.Filesystem) return;
-    var oldName = lastExportName;
-    lastExportName = null;
+  async function deleteCacheFile(pathName) {
+    if (!pathName || !plugins.Filesystem) return;
     try {
-      await plugins.Filesystem.deleteFile({ path: oldName, directory: "CACHE" });
+      await plugins.Filesystem.deleteFile({ path: pathName, directory: "CACHE" });
     } catch (e) {}
   }
 
-  async function exportPhoto(blob, fname) {
+  async function clearExportArtifact() {
+    var oldName = exportArtifact.fileName;
+    exportArtifact.uri = null;
+    exportArtifact.exportId = 0;
+    exportArtifact.fileName = null;
+    if (oldName) {
+      if (exportArtifact.sharing) {
+        exportArtifact.pendingDelete = oldName;
+      } else {
+        await deleteCacheFile(oldName);
+      }
+    }
+  }
+
+  async function exportPhoto(blob, fname, exportId) {
     if (!isNative || !plugins.Filesystem) {
       return { saved: false, reason: "not_native" };
     }
-    await cleanupLastCache();
+    var eid = exportId || Date.now();
+    await clearExportArtifact();
 
     var safeName = sanitizeFilename(fname);
     var base64 = await blobToBase64(blob);
@@ -325,61 +337,68 @@
       data: base64,
       directory: "CACHE"
     });
-    lastExportUri = written && written.uri ? written.uri : null;
-    lastExportName = safeName;
-
-    if (!lastExportUri) {
+    var uri = written && written.uri ? written.uri : null;
+    if (!uri) {
       throw new Error("寫入暫存檔失敗");
     }
+    exportArtifact.uri = uri;
+    exportArtifact.fileName = safeName;
+    exportArtifact.exportId = eid;
 
     if (plugins.Media && typeof plugins.Media.savePhoto === "function") {
       try {
-        await plugins.Media.savePhoto({ path: lastExportUri });
+        await plugins.Media.savePhoto({ path: uri });
         haptic("success");
-        return { saved: true, via: "photos", uri: lastExportUri };
+        return { saved: true, via: "photos", uri: uri, exportId: eid };
       } catch (mediaErr) {
         var msg = String((mediaErr && mediaErr.message) || mediaErr || "");
-        if (plugins.Share && typeof plugins.Share.share === "function") {
-          try {
-            await plugins.Share.share({
-              title: fname || "AquaRestore",
-              files: [lastExportUri],
-              dialogTitle: "儲存或分享水下還原相片"
-            });
-            haptic("success");
-            return { saved: true, via: "share", uri: lastExportUri, permissionFallback: msg };
-          } catch (shareErr) {
-            return { saved: false, via: "cancelled", uri: lastExportUri, permissionFallback: msg };
-          }
-        }
-        return { saved: false, via: "denied", uri: lastExportUri, error: msg };
+        haptic("warning");
+        return { saved: false, via: "denied", uri: uri, exportId: eid, error: msg };
       }
     }
-
-    if (plugins.Share && typeof plugins.Share.share === "function") {
-      await plugins.Share.share({
-        title: fname || "AquaRestore",
-        files: [lastExportUri],
-        dialogTitle: "儲存或分享水下還原相片"
-      });
-      haptic("success");
-      return { saved: true, via: "share", uri: lastExportUri };
-    }
-    return { saved: false, reason: "no_plugin", uri: lastExportUri };
+    return { saved: false, via: "no_plugin", uri: uri, exportId: eid };
   }
 
-  async function shareLastExport(fname) {
-    if (!isNative || !lastExportUri || !plugins.Share) return false;
+  async function retrySaveToPhotos(expectedExportId) {
+    if (!isNative || !plugins.Media || typeof plugins.Media.savePhoto !== "function") {
+      return { saved: false, via: "no_plugin" };
+    }
+    if (!exportArtifact.uri || !expectedExportId || exportArtifact.exportId !== expectedExportId) {
+      return { saved: false, via: "stale" };
+    }
+    try {
+      await plugins.Media.savePhoto({ path: exportArtifact.uri });
+      haptic("success");
+      return { saved: true, via: "photos", uri: exportArtifact.uri, exportId: expectedExportId };
+    } catch (err) {
+      haptic("warning");
+      return { saved: false, via: "denied", error: String((err && err.message) || err || "") };
+    }
+  }
+
+  async function shareLastExport(fname, expectedExportId) {
+    if (!isNative || !plugins.Share || typeof plugins.Share.share !== "function") return { opened: false, reason: "no_plugin" };
+    if (exportArtifact.sharing || !exportArtifact.uri) return { opened: false, reason: "busy_or_empty" };
+    if (expectedExportId && exportArtifact.exportId !== expectedExportId) return { opened: false, reason: "stale" };
+    var uriToShare = exportArtifact.uri;
+    exportArtifact.sharing = true;
     haptic("light");
     try {
       await plugins.Share.share({
         title: fname || "AquaRestore 水下還原相片",
-        files: [lastExportUri],
+        files: [uriToShare],
         dialogTitle: "分享還原相片"
       });
-      return true;
+      return { opened: true };
     } catch (e) {
-      return false;
+      return { opened: false, cancelled: true };
+    } finally {
+      exportArtifact.sharing = false;
+      if (exportArtifact.pendingDelete) {
+        var toDel = exportArtifact.pendingDelete;
+        exportArtifact.pendingDelete = null;
+        deleteCacheFile(toDel);
+      }
     }
   }
 
@@ -410,7 +429,10 @@
     isNative: isNative,
     haptic: haptic,
     exportPhoto: exportPhoto,
+    retrySaveToPhotos: retrySaveToPhotos,
     shareLastExport: shareLastExport,
+    clearExportArtifact: clearExportArtifact,
+    isSharing: function () { return !!exportArtifact.sharing; },
     isPortraitUnlocked: function () { return !!iapState.unlocked; },
     openSupportModal: openSupportModal
   };

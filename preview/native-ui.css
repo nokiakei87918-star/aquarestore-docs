@@ -576,8 +576,22 @@ dialog.ios-sheet::backdrop {
 .action-sheet-item.danger { color: #ff7b7b; border-color: rgba(255, 123, 123, 0.28); }
 .action-sheet-item:active { transform: scale(0.98); }
 
+/* 導出表內錯誤提示（位於 <dialog> Top-Layer 內，不會被遮擋） */
+.export-errbox {
+  margin: 0 0 12px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(156, 36, 54, 0.24);
+  border: 1px solid rgba(255, 118, 134, 0.45);
+  color: #ffd7dc;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.export-errbox.hidden { display: none !important; }
+
 /* 導出表內控件 */
 #exportDialog .actions { display: flex !important; flex-direction: column; gap: 12px; margin: 0; padding: 0; }
+#exportDialog .actions.hidden { display: none !important; }
 #exportDialog .actions #resetBtn,
 #exportDialog .actions #newPhotoBtn { display: none !important; }
 #exportDialog .dltiers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

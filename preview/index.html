@@ -401,10 +401,10 @@
             </svg>
             <span class="btn-label">試用範例潛水相片</span>
           </button>
-          <label class="ios-switch-card" onclick="event.stopPropagation()">
+          <label class="ios-switch-card" id="rawSwitchCard" onclick="event.stopPropagation()">
             <span class="ios-switch-meta">
-              <strong>RAW 全尺寸解碼（Sony .ARW）</strong>
-              <span>預設半尺寸快 4 倍；開啟輸出完整解像度</span>
+              <strong id="rawSwitchTitle">RAW 全尺寸解碼（Sony .ARW）</strong>
+              <span id="rawSwitchDesc">預設半尺寸解碼更省記憶體；開啟則輸出完整解像度</span>
             </span>
             <input type="checkbox" id="rawFullToggle" class="ios-switch" />
           </label>
@@ -625,7 +625,8 @@
       <div class="dlresult hidden" id="dlResult">
         <div id="dlText"></div>
         <div class="native-share-row hidden" id="nativeShareRow">
-          <button class="btn primary" id="nativeShareBtn" type="button">📤 系統分享 / 傳送相片</button>
+          <button class="btn hidden" id="nativeRetrySaveBtn" type="button">重試存相簿</button>
+          <button class="btn primary" id="nativeShareBtn" type="button">系統分享 / 傳送相片</button>
         </div>
         <div class="dlbar hidden" id="dlBar"><div id="dlBarFill"></div></div>
         <img id="dlImg" alt="還原完成圖" />
@@ -698,25 +699,29 @@
             <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
+        <div class="export-errbox hidden" id="exportErrBox" role="alert"></div>
         <div id="exportSheetBody"></div>
       </dialog>
 
-      <!-- 原生私隱與說明表單 (<dialog> Top-Layer) -->
+      <!-- 原生私隱政策與使用說明表單 (<dialog> Top-Layer，100% 離線完整可讀) -->
       <dialog class="ios-sheet" id="appInfoModal" closedby="any" aria-labelledby="appInfoTitle">
         <div class="sheet-top-grabber"></div>
         <div class="sheet-header">
-          <h1 id="appInfoTitle">私隱聲明與使用說明</h1>
+          <h1 id="appInfoTitle">私隱政策與使用說明</h1>
           <button class="sheet-close-btn" id="appInfoClose" type="button" aria-label="關閉說明">
             <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
-        <p style="font-size:13.5px;line-height:1.7;color:var(--ios-dim);margin-top:0"><strong>零資料收集（Data Not Collected）</strong>：水下調色 AquaRestore 內置 Shallow-UWnet 水下增強模型、PP-HumanSeg 人物分割模型與 LibRaw 16-bit RAW 引擎，完全於本機離線運算，無帳號、無廣告、無追蹤。</p>
-        <ul style="font-size:13px;line-height:1.7;color:var(--ios-dim);padding-left:18px;margin:10px 0 8px">
-          <li><strong>相片私隱</strong>：所有 JPEG、HEIC、PNG 及 Sony ARW 只在裝置本地處理，永不上傳任何伺服器。</li>
-          <li><strong>相簿權限</strong>：僅於按下「導出相片」時請求「只加入照片」權限，完整保留 EXIF 存回相簿。</li>
-          <li><strong>潛水離線使用</strong>：飛行模式與船宿無訊號環境下打開即用。</li>
+        <p style="font-size:13.5px;line-height:1.7;color:var(--ios-dim);margin-top:0"><strong>零資料收集（Data Not Collected）</strong>：水下調色 AquaRestore 內置 Shallow-UWnet 水下色彩模型、PP-HumanSeg 人物分割模型與 LibRaw 16-bit RAW 引擎，所有影像運算完全於本機離線執行，無帳號、無廣告、無第三方分析或追蹤器。</p>
+        <ul style="font-size:13px;line-height:1.7;color:var(--ios-dim);padding-left:18px;margin:10px 0 10px">
+          <li><strong>相片本機處理</strong>：所有 JPEG、HEIC、PNG 及 Sony ARW 僅於裝置記憶體中運算，永不上傳任何伺服器。</li>
+          <li><strong>暫存檔與清除</strong>：導出或系統分享時會於本 App 專屬暫存區（CACHE）短暫建立成品 JPEG，於換相、重新導出或退出編輯時自動清除。</li>
+          <li><strong>相簿權限（只加入）</strong>：僅於按下「導出相片」時請求將成品寫入相簿；拒絕權限仍可正常修圖並使用系統分享。可隨時於 iPhone「設定 → 照片 → 水下調色」更改或撤回權限。</li>
+          <li><strong>拍攝資料（EXIF）</strong>：如來源檔案支援（JPEG／ARW），導出時會保留相機品牌、型號、拍攝時間與曝光參數，不寫入 GPS 定位資料。</li>
+          <li><strong>系統分享</strong>：當你主動點按「系統分享」時，相片去向由你所選之系統目標應用程式決定。</li>
+          <li><strong>全功能免費離線使用</strong>：飛行模式與潛水船宿無訊號環境下打開即用。</li>
         </ul>
-        <p style="font-size:11.5px;color:var(--ios-muted);margin:10px 0 0">AquaRestore v1.0 · 核心引擎 v11.2 · 全功能本機離線版</p>
+        <p style="font-size:11.5px;color:var(--ios-muted);margin:8px 0 0">AquaRestore v1.0 · 核心引擎 v11.2 · 全功能免費本機離線版</p>
       </dialog>
     </div>
 
@@ -793,8 +798,18 @@
     function showError(msg) {
       errBox.textContent = msg;
       errBox.classList.add("on");
+      var expD = $("exportDialog"), expErr = $("exportErrBox");
+      if (expD && expD.open && expErr) {
+        expErr.textContent = msg;
+        expErr.classList.remove("hidden");
+      }
     }
-    function clearError() { errBox.classList.remove("on"); errBox.textContent = ""; }
+    function clearError() {
+      errBox.classList.remove("on");
+      errBox.textContent = "";
+      var expErr = $("exportErrBox");
+      if (expErr) { expErr.textContent = ""; expErr.classList.add("hidden"); }
+    }
 
     /* ============ 狀態 ============ */
     var session = null;          // ONNX InferenceSession
@@ -827,7 +842,46 @@
     var fastScratch = document.createElement("canvas");
     var fastResult = document.createElement("canvas");
     var fastAi = null, fastAiSrc = undefined; // fastAi 跟 aiPv 同步（換咗先重整）
-    var photoSeq = 0;            // 每上傳一張相 +1，用嚟令皮膚快取失效
+    var photoSeq = 0;            // 每次上傳或 AI 重新還原 +1，令皮膚與 AI 快取失效
+    var imageId = 0;             // 僅於新相載入或退出時 +1（與 photoSeq 分離，防跨相分享與錯配）
+    var editRev = 0;             // 任何影響成品嘅編輯 +1（確保分享只對應當前調整版本）
+    var exportSeq = 0;           // 每次導出唯一 ID
+    var importTokenSeq = 0;      // 匯入代次（保護範例 fetch 與選檔競態）
+    var aiBusy = false;          // AI 推理進行中標記（未穩定前停用導出）
+    var lastArtifact = null;     // { imageId, editRev, tier, exportId, uri, url, name }
+
+    function invalidateExportArtifact() {
+      lastArtifact = null;
+      if (dlUrl) { try { URL.revokeObjectURL(dlUrl); } catch (e) {} dlUrl = null; }
+      var dlBox = $("dlResult"), dlText = $("dlText"), dlImg = $("dlImg");
+      var shareRow = $("nativeShareRow"), shareBtn = $("nativeShareBtn"), retryBtn = $("nativeRetrySaveBtn");
+      if (dlImg) { dlImg.removeAttribute("src"); dlImg.classList.add("hidden"); }
+      if (dlText && !dlBusy) dlText.textContent = "";
+      if (dlBox && !dlBusy) dlBox.classList.add("hidden");
+      if (shareRow) shareRow.classList.add("hidden");
+      if (shareBtn) shareBtn.disabled = true;
+      if (retryBtn) { retryBtn.classList.add("hidden"); retryBtn.disabled = true; }
+      if (window.__UW_NATIVE__ && typeof window.__UW_NATIVE__.clearExportArtifact === "function") {
+        window.__UW_NATIVE__.clearExportArtifact();
+      }
+    }
+
+    function canShareArtifact() {
+      if (!lastArtifact || !lastArtifact.uri || dlBusy) return false;
+      if (window.__UW_NATIVE__ && typeof window.__UW_NATIVE__.isSharing === "function" && window.__UW_NATIVE__.isSharing()) return false;
+      return lastArtifact.imageId === imageId &&
+             lastArtifact.editRev === editRev &&
+             lastArtifact.tier === dlTier();
+    }
+
+    function syncExportReadyState() {
+      var hasImg = !!(origImg || rawMode) && origFull && origFull.width > 0 && origFull.height > 0;
+      var ready = hasImg && !aiBusy && !dlBusy;
+      var dlBtn = $("downloadBtn");
+      var navExp = $("navExportBtn");
+      if (dlBtn) dlBtn.disabled = !ready;
+      if (navExp) navExp.disabled = !hasImg;
+    }
 
     /* ============ v11.0 WP0: 漸進式開關 ============
        newShell: 新佈局（WP5）；workerDevelop: 解碼/開發移入 worker（WP2）；tier: 記憶體分級（WP2/3）。
@@ -1117,7 +1171,8 @@
     }
     var IMPORT_REJECT = "支援 JPEG、HEIC、PNG 及 Sony ARW（RAW）格式，請選取受支援的相片檔案。";
     function handleFile(file) {
-      if (!file) return;
+      if (!file || dlBusy) return;
+      importTokenSeq++;
       var kind = isAllowedImport(file.name, file.type);
       if (!kind) {
         clearError();
@@ -1126,13 +1181,15 @@
         return;
       }
       saveCurrentAdjust(); // v11.0 F-05: 換圖前先記低當前圖嘅調整
+      invalidateExportArtifact(); // P0-1: 換相立即撤銷上一張嘅分享縮圖、URI 與按鈕
       dlCacheDrop(); // v10.9: 換相即丟舊緩存
       // v11.0: 上一張嘅大畫布要立即釋放，否則新圖解碼時要同未回收記憶體爭（見 releaseHeavyBuffers）
       releaseHeavyBuffers();
+      aiBusy = false;
       // Ray-2 P2：載入期間收起控件，避免「上一張的狀態 + 已清零的 origFull」→ 一按導出得全黑圖
       try {
         controls.classList.add("hidden"); actions.classList.add("hidden");
-        $("downloadBtn").disabled = true;   // Ray-2 D1 第 3 層：唔好留低可按的導出鈕
+        syncExportReadyState();
       } catch (eHP) {}
       var name = file.name || "";
       currentKey = name + "|" + (file.size | 0) + "|" + (file.lastModified | 0); // v11.0 F-05: 按圖隔離
@@ -1188,13 +1245,14 @@
 
     // 載入失敗的統一收尾（Ray-2 D1：唔可以留低「上一張狀態 + 已清零 origFull」）
     function failImport(msg) {
-      origImg = null; imgSrc = null; fullW = 0; fullH = 0;
+      origImg = null; imgSrc = null; fullW = 0; fullH = 0; aiBusy = false;
+      invalidateExportArtifact();
       try { releaseHeavyBuffers(); } catch (eRB) {}   // origFull 等大畫布即時回收，唔等下次導入
       try {
         dropzone.classList.remove("hidden");
         stage.classList.add("hidden");
         controls.classList.add("hidden"); actions.classList.add("hidden");
-        $("downloadBtn").disabled = true;
+        syncExportReadyState();
         var dt = $("dlText"); if (dt) dt.textContent = "";          // 唔可以殘留上一次「✅ 完成」
         var dr = $("dlResult"); if (dr) dr.classList.add("hidden");
       } catch (e0) {}
@@ -1352,9 +1410,14 @@
     }
     function runAI() {
       if (!session || (!origImg && !rawMode)) return;
+      var seq0 = photoSeq, img0 = imageId;
+      aiBusy = true;
+      syncExportReadyState();
       setStatus("busy", "AI 還原緊…");
-      // 等一 frame 先，等狀態文字畫出嚟
-      requestAnimationFrame(function () { setTimeout(doRunAI, 20); });
+      // 等一 frame 先，等狀態文字畫出嚟（先鎖定序號防 20ms 內換相錯跑）
+      requestAnimationFrame(function () {
+        setTimeout(function () { doRunAI(seq0, img0); }, 20);
+      });
     }
 
     /* ============ v2: chroma/luma 分離 + 自適應暖色 ============ */
@@ -1464,8 +1527,13 @@
       }
     }
 
-    function doRunAI() {
-      var seq0 = photoSeq; // v11.0 P1-3: 記低本次推理屬於邊張相
+    function doRunAI(expectedSeq, expectedImg) {
+      var seq0 = (expectedSeq != null) ? expectedSeq : photoSeq;
+      var img0 = (expectedImg != null) ? expectedImg : imageId;
+      if (seq0 !== photoSeq || img0 !== imageId || (!origImg && !rawMode)) {
+        if (img0 === imageId) { aiBusy = false; syncExportReadyState(); }
+        return;
+      }
       try {
         var MAXE = 512;
         var scale = Math.min(1, MAXE / Math.max(fullW, fullH));
@@ -1485,7 +1553,7 @@
         }
         var tensor = new ort.Tensor("float32", input, [1, 3, h, w]);
         session.run({ input: tensor }).then(function (results) {
-          if (seq0 !== photoSeq) return; // v11.0 P1-3: 舊相嘅推理結果唔可以覆蓋新相
+          if (seq0 !== photoSeq || img0 !== imageId) return; // v11.0 P1-3: 舊相嘅推理結果唔可以覆蓋新相
           try {
             var out = results.output || results[Object.keys(results)[0]];
             var od = out.data, dims = out.dims;
@@ -1514,19 +1582,30 @@
             buildChromaAiPv(outCanvas, pvW, pvH);
             aiPvEv = getParams().exposure; // v10.7: 記低呢層顏色按邊個 RAW 曝光值嘅亮度建立
             ensurePerson(true); // v10.5: 用還原圖重計人物概率（靚過原圖版）
+            aiBusy = false;
             setStatus("ready", "AI 還原完成");
             requestRender();
+            syncExportReadyState();
           } catch (e2) {
+            aiBusy = false;
             setStatus("error", "AI 輸出處理失敗");
             showError("AI 推理輸出處理出錯：" + (e2 && e2.message ? e2.message : e2));
+            syncExportReadyState();
           }
         }).catch(function (err) {
+          if (seq0 !== photoSeq || img0 !== imageId) return;
+          aiBusy = false;
           setStatus("error", "AI 推理失敗");
           showError("AI 推理出錯：" + (err && err.message ? err.message : err) + "。可以將 AI 強度設為 0%，淨用手動微調。");
+          syncExportReadyState();
         });
       } catch (e) {
-        setStatus("error", "AI 推理失敗");
-        showError("AI 推理出錯：" + (e && e.message ? e.message : e) + "。可以將 AI 強度設為 0%，淨用手動微調。");
+        if (seq0 === photoSeq && img0 === imageId) {
+          aiBusy = false;
+          setStatus("error", "AI 推理失敗");
+          showError("AI 推理出錯：" + (e && e.message ? e.message : e) + "。可以將 AI 強度設為 0%，淨用手動微調。");
+          syncExportReadyState();
+        }
       }
     }
 
@@ -2237,6 +2316,8 @@
     }
 
     function requestRender(fast) {
+      editRev++;
+      if (!dlBusy) invalidateExportArtifact();
       dlCacheDrop(); // v10.9: 任何調整都作廢導出緩存（函數喺下載段定義，宣告會 hoist）
       if (fast) {
         scheduleFullRender();
@@ -2730,34 +2811,44 @@
       // 縮細合併再放大，色度屬低頻）；但改用分條計，唔開全尺寸中間陣列。
       // 先逐段統計增益，再逐段砌好成張合併層（失敗就跌返 aiFull 直用）。
       var useMerge = !!(aiRawOut && pp.aiK > 0), gains = null, mergedC = null;
-      if (useMerge) {
-        try {
-          var mSc = Math.min(1, Math.sqrt(12500000 / (tw * th)));
-          var mw2 = Math.max(8, Math.round(tw * mSc)), mh2 = Math.max(8, Math.round(th * mSc));
-          gains = await dlMergeGains(pp, mw2, mh2, progress, shouldCancel);
-          mergedC = document.createElement("canvas");
-          mergedC.width = mw2; mergedC.height = mh2;
-          var mctx = mergedC.getContext("2d", { willReadFrequently: true });
-          for (var my0 = 0; my0 < mh2; my0 += DL_STRIP) {
-            var my1 = Math.min(mh2, my0 + DL_STRIP);
-            var mey0 = Math.max(0, my0 - DL_HALO), mey1 = Math.min(mh2, my1 + DL_HALO);
-            var mrows = mey1 - mey0;
-            var mBase = dlBaseStrip(pp, mw2, mh2, mey0, mey1);
-            var mLuma = mBase.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, mw2, mrows).data;
-            var mAiC = dlStripCanvas(aiRawOut, mw2, mh2, mey0, mey1);
-            var mAiD = mAiC.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, mw2, mrows).data;
-            mctx.putImageData(dlMergeStrip(mAiD, mLuma, mw2, mrows, gains), 0, mey0, 0, my0 - mey0, mw2, my1 - my0);
-            if (progress) progress("砌合併層 " + Math.min(mh2, my1) + "/" + mh2 + " 行");
-            await dlNextFrame();
-            if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
-          }
-        } catch (eG) { if (eG && eG.message === "dl-cancelled") throw eG; useMerge = false; gains = null; mergedC = null; }
-      }
       var blendC = document.createElement("canvas");
       var bctx = blendC.getContext("2d", { willReadFrequently: true });
       var total = Math.ceil(th / DL_STRIP), done = 0;
       var completed = false;
       try {
+        if (useMerge) {
+          try {
+            var mSc = Math.min(1, Math.sqrt(12500000 / (tw * th)));
+            var mw2 = Math.max(8, Math.round(tw * mSc)), mh2 = Math.max(8, Math.round(th * mSc));
+            gains = await dlMergeGains(pp, mw2, mh2, progress, shouldCancel);
+            mergedC = document.createElement("canvas");
+            mergedC.width = mw2; mergedC.height = mh2;
+            var mctx = mergedC.getContext("2d", { willReadFrequently: true });
+            if (!mctx) throw new Error("無法建立 AI 顏色合併畫布");
+            for (var my0 = 0; my0 < mh2; my0 += DL_STRIP) {
+              var my1 = Math.min(mh2, my0 + DL_STRIP);
+              var mey0 = Math.max(0, my0 - DL_HALO), mey1 = Math.min(mh2, my1 + DL_HALO);
+              var mrows = mey1 - mey0;
+              var mBase = dlBaseStrip(pp, mw2, mh2, mey0, mey1);
+              var mLuma = mBase.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, mw2, mrows).data;
+              var mAiC = dlStripCanvas(aiRawOut, mw2, mh2, mey0, mey1);
+              var mAiD = mAiC.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, mw2, mrows).data;
+              mctx.putImageData(dlMergeStrip(mAiD, mLuma, mw2, mrows, gains), 0, mey0, 0, my0 - mey0, mw2, my1 - my0);
+              if (progress) progress("砌合併層 " + Math.min(mh2, my1) + "/" + mh2 + " 行");
+              await dlNextFrame();
+              if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
+            }
+          } catch (eG) {
+            if (eG && eG.message === "dl-cancelled") throw eG;
+            try { if (mergedC) { mergedC.width = 0; mergedC.height = 0; mergedC = null; } } catch (eMF) {}
+            useMerge = false; gains = null;
+            // P0-3: 若 aiFull 已被釋放為 0×0，禁止靜默跳過 AI，明確報錯
+            if (!aiFull || aiFull.width === 0 || aiFull.height === 0) {
+              throw new Error("記憶體不足，AI 顏色層合併失敗，請改用「手機高清」再試。");
+            }
+          }
+        }
+        if (!bctx) throw new Error("記憶體不足，無法建立處理緩衝。");
         for (var y0 = 0; y0 < th; y0 += DL_STRIP) {
           var y1 = Math.min(th, y0 + DL_STRIP);
           var ey0 = Math.max(0, y0 - DL_HALO), ey1 = Math.min(th, y1 + DL_HALO);
@@ -2766,8 +2857,10 @@
           var aiC = null;
           if (pp.aiK > 0 && useMerge && mergedC) {
             aiC = dlStripCanvas(mergedC, tw, th, ey0, ey1);
-          } else if (pp.aiK > 0 && aiFull) {
+          } else if (pp.aiK > 0 && aiFull && aiFull.width > 0 && aiFull.height > 0) {
             aiC = dlStripCanvas(aiFull, tw, th, ey0, ey1);
+          } else if (pp.aiK > 0 && aiRawOut) {
+            throw new Error("AI 顏色層不可用，請改用「手機高清」重試。");
           }
           blendC.width = tw; blendC.height = rows;
           var imgData = blendData(baseC, aiC, tw, rows, pp.aiK, bctx);
@@ -2800,7 +2893,12 @@
         }
       }
       if (window.__UW_EXT__ && typeof window.__UW_EXT__.applySpotHealCanvas === "function") {
-        window.__UW_EXT__.applySpotHealCanvas(out);
+        try {
+          window.__UW_EXT__.applySpotHealCanvas(out);
+        } catch (eSpot) {
+          try { out.width = 0; out.height = 0; } catch (eO2) {}
+          throw eSpot;
+        }
       }
       return out;
     }
@@ -2894,7 +2992,7 @@
           afctx.imageSmoothingEnabled = true; afctx.imageSmoothingQuality = "high";
           afctx.drawImage(aiRawOut, 0, 0, fullW, fullH);
         }
-        if (rel.raw && rawStore) { developRawFull(0); requestRender(false); }
+        if (rel.raw && rawStore) { developRawFull(0, true); }
       } catch (e) { /* 重建失敗唔好蓋過導出結果；換相會再重建 */ }
     }
     function dlSetLock(on) {
@@ -2918,18 +3016,19 @@
       if (fill) fill.style.width = Math.max(0, Math.min(100, dlProgState.pct)) + "%";
     }
     function dlProgressFromLabel(label) {
-      // 階段佔比（一段 build 約三份：增益統計 → 砌合併層 → 主循環）
+      // 階段佔比（單調遞增：準備 15% → 合併層 25..50% → 分條主循環 50..90% → 編碼 96% → 寫入相簿 98%）
       var m;
       if (label === "準備顏色層") return 15;
       m = label.match(/^砌合併層 (\d+)\/(\d+) 行$/);
-      if (m) return 30 + 25 * (+m[1] / +m[2]);
+      if (m) return 25 + 25 * (+m[1] / +m[2]);
       m = label.match(/^第 (\d+)\/(\d+) 段$/);
-      if (m) return 55 + 45 * (+m[1] / +m[2]);
+      if (m) return 50 + 40 * (+m[1] / +m[2]);
       return null;
     }
     function dlStartProgress(tier) {
+      invalidateExportArtifact();
       dlProgState.t0 = Date.now();
-      dlProgState.label = "導出緊（" + dlTierName(tier) + "）：準備緊…";
+      dlProgState.label = "導出中（" + dlTierName(tier) + "）：準備中…";
       dlProgState.pct = 2;
       var box = $("dlResult"), img = $("dlImg");
       if (box) box.classList.remove("hidden");
@@ -3096,16 +3195,61 @@
     for (var dri = 0; dri < dlTierRadios.length; dri++) {
       dlTierRadios[dri].addEventListener("change", function () {
         $("downloadBtn").textContent = dlBtnLabel();
+        if (!dlBusy) invalidateExportArtifact();
       });
     }
+    // P0-1: 固定單一事件處理器，按掣前核對 imageId / editRev / tier / exportId
+    (function bindExportActionButtons() {
+      var shareBtn = $("nativeShareBtn");
+      var retryBtn = $("nativeRetrySaveBtn");
+      if (shareBtn) {
+        shareBtn.addEventListener("click", async function () {
+          if (!canShareArtifact()) return;
+          var art = lastArtifact;
+          shareBtn.disabled = true;
+          try {
+            var res = await window.__UW_NATIVE__.shareLastExport(art.name, art.exportId);
+            var dt = $("dlText");
+            if (dt && lastArtifact && lastArtifact.exportId === art.exportId) {
+              if (res && res.opened) dt.textContent = "已開啟系統分享選單：" + art.name + "。";
+            }
+          } finally {
+            shareBtn.disabled = !canShareArtifact();
+          }
+        });
+      }
+      if (retryBtn) {
+        retryBtn.addEventListener("click", async function () {
+          if (!canShareArtifact()) return;
+          var art = lastArtifact;
+          retryBtn.disabled = true;
+          try {
+            var r = await window.__UW_NATIVE__.retrySaveToPhotos(art.exportId);
+            var dt = $("dlText");
+            if (r && r.saved && r.via === "photos") {
+              retryBtn.classList.add("hidden");
+              if (dt) dt.textContent = "已儲存至系統相簿：" + art.name + "。";
+            } else {
+              retryBtn.disabled = false;
+              if (dt) dt.textContent = "仍未能寫入相簿，請於「設定 → 照片」允許本 App 加入照片，或直接點按「系統分享」。";
+            }
+          } catch (e) {
+            retryBtn.disabled = false;
+          }
+        });
+      }
+    })();
     $("downloadBtn").addEventListener("click", async function () {
-      if ((!origImg && !rawMode) || dlBusy) return;
+      if ((!origImg && !rawMode) || dlBusy || aiBusy) return;
       // Ray-2 P2：最後防線——origFull 已被清零時唔好出全黑圖
       if (!origFull || origFull.width === 0 || origFull.height === 0) {
         showError("影像尚未準備好（或者上一張載入失敗），請重新上載一次。");
         return;
       }
       var btn = this;
+      var myImageId = imageId;
+      var myEditRev = editRev;
+      var myExportId = ++exportSeq;
       var tier = dlTier();
       var dims = dlTierDims(tier);
       var srcTw = dims.tw, srcTh = dims.th;
@@ -3122,6 +3266,7 @@
         var out = null, fromCache = false;
         dlStartProgress(tier);
         await dlNextFrame(); // 等進度畫出嚟先開始重計，唔好第一段做完先見字
+        if (myImageId !== imageId || myEditRev !== editRev) return;
         if (tier === "mobile") {
           var key = dlCacheKey(tw, th, pp);
           // v10.10：用緩存前核對級別一致（緩存只會係 mobile 級；max 級一律行分條管線即時計）
@@ -3131,7 +3276,8 @@
             btn.textContent = "準備背景緩存中…";
             dlProgState.label = "準備背景緩存中…"; dlProgState.pct = 5; dlRenderProgress();
             var pc = await dlCache.promise;
-            if (pc && pc.width > 0 && pc.height > 0 && dlCacheKey(tw, th, getParams()) === key) {
+            if (myImageId !== imageId || myEditRev !== editRev) return;
+            if (pc && pc.width > 0 && pc.height > 0 && dlCacheKey(tw, th, pp) === key) {
               out = pc;
               if (dlCache.canvas === pc) dlCache.canvas = null;
               fromCache = true;
@@ -3146,33 +3292,51 @@
             if (pc != null) dlProgState.pct = pc;
             dlProgState.label = "導出中（" + dlTierName(tier) + "）：" + label;
             dlRenderProgress();
+          }, function () {
+            return myImageId !== imageId || myEditRev !== editRev;
           });
+        }
+        if (myImageId !== imageId || myEditRev !== editRev) {
+          try { if (out) { out.width = 0; out.height = 0; } } catch (eS) {}
+          return;
         }
         var geoApplied = false;
         if (window.__UW_EXT__ && window.__UW_EXT__.hasActiveGeo()) {
-          var gRes = window.__UW_EXT__.applyExportGeometry(out);
-          out = gRes.canvas;
-          tw = gRes.tw; th = gRes.th;
-          geoApplied = !!gRes.transformed;
+          try {
+            var gRes = window.__UW_EXT__.applyExportGeometry(out);
+            out = gRes.canvas;
+            tw = gRes.tw; th = gRes.th;
+            geoApplied = !!gRes.transformed;
+          } catch (eGeo) {
+            try { if (out) { out.width = 0; out.height = 0; } } catch (eG0) {}
+            throw eGeo;
+          }
         }
         btn.textContent = "編碼 JPEG 中…";
-        dlProgState.label = "編碼 JPEG 中…"; dlProgState.pct = 98; dlRenderProgress();
+        dlProgState.label = "編碼 JPEG 中…"; dlProgState.pct = 96; dlRenderProgress();
         await dlNextFrame();
         var blob = await dlToBlob(out, q);
         if (!blob) {
-          // 編碼失敗（多數係尺寸/記憶體）：由未裁剪源尺寸 srcTw/srcTh 降級重試，避免二次裁切
+          // 編碼失敗（多數係尺寸/記憶體）：由未裁剪源尺寸 srcTw/srcTh 降級重試，重用已鎖定之 pp，避免二次裁切
           var rTw = Math.max(1, Math.floor(srcTw * 0.7)), rTh = Math.max(1, Math.floor(srcTh * 0.7));
           scaled = true;
           btn.textContent = "記憶體受限，降至 " + rTw + "×" + rTh + " 重試中…";
           dlProgState.label = "降至 " + rTw + "×" + rTh + " 重試中…"; dlProgState.pct = 30; dlRenderProgress();
           await dlNextFrame();
           try { out.width = 0; out.height = 0; } catch (e) {}
-          out = await dlBuildStriped(rTw, rTh, getParams(), null);
+          out = await dlBuildStriped(rTw, rTh, pp, null, function () {
+            return myImageId !== imageId || myEditRev !== editRev;
+          });
           if (window.__UW_EXT__ && window.__UW_EXT__.hasActiveGeo()) {
-            var gRes2 = window.__UW_EXT__.applyExportGeometry(out);
-            out = gRes2.canvas;
-            tw = gRes2.tw; th = gRes2.th;
-            geoApplied = !!gRes2.transformed;
+            try {
+              var gRes2 = window.__UW_EXT__.applyExportGeometry(out);
+              out = gRes2.canvas;
+              tw = gRes2.tw; th = gRes2.th;
+              geoApplied = !!gRes2.transformed;
+            } catch (eGeo2) {
+              try { if (out) { out.width = 0; out.height = 0; } } catch (eG2) {}
+              throw eGeo2;
+            }
           } else {
             tw = rTw; th = rTh;
           }
@@ -3180,39 +3344,55 @@
           blob = await dlToBlob(out, q);
         }
         if (!blob) {
-          showError("產生導出圖片失敗：相片尺寸過大，請嘗試選用「手機高清」級別再導出。");
-          try { out.width = 0; out.height = 0; } catch (e) {}
+          showError("未能產生導出圖片，相片調整仍然保留；請改用「手機高清」再試。");
+          try { if (out) { out.width = 0; out.height = 0; } } catch (e) {}
           return;
         }
+        try { out.width = 0; out.height = 0; } catch (e) {}
+        if (myImageId !== imageId || myEditRev !== editRev) return;
+
         var fname = currentFileBase + "_restored.jpg";
         var sizeMB = (blob.size / 1048576).toFixed(1);
         var modeTag = geoApplied
           ? "已套用裁剪／旋轉"
           : (scaled ? (tier === "max" ? "上限縮放" : "手機高清") : "完整解像度");
         var metaNote = tw + " × " + th + " · " + modeTag + " · " + qNote + " · " + sizeMB + " MB";
-        // 預覽成品圖
         if (dlUrl) URL.revokeObjectURL(dlUrl);
         dlUrl = URL.createObjectURL(blob);
         dlImg.src = dlUrl;
         dlImg.classList.remove("hidden");
         dlBox.classList.remove("hidden");
-        try { out.width = 0; out.height = 0; } catch (e) {}
-        // 原生 iOS 路：直接寫入系統相簿（保留完整畫質與 EXIF）＋提供系統原生分享按鈕
+
         var shareRow = $("nativeShareRow");
         var shareBtn = $("nativeShareBtn");
+        var retryBtn = $("nativeRetrySaveBtn");
         if (shareRow) shareRow.classList.add("hidden");
+        if (retryBtn) { retryBtn.classList.add("hidden"); retryBtn.disabled = true; }
+        if (shareBtn) shareBtn.disabled = true;
+
         if (window.__UW_NATIVE__ && window.__UW_NATIVE__.isNative) {
-          var nRes = await window.__UW_NATIVE__.exportPhoto(blob, fname);
-          if (shareRow && shareBtn && nRes && nRes.uri) {
+          dlProgState.label = "正在儲存至系統相簿…"; dlProgState.pct = 98; dlRenderProgress();
+          var nRes = await window.__UW_NATIVE__.exportPhoto(blob, fname, myExportId);
+          if (myImageId !== imageId || myEditRev !== editRev) {
+            if (window.__UW_NATIVE__.clearExportArtifact) window.__UW_NATIVE__.clearExportArtifact();
+            return;
+          }
+          lastArtifact = {
+            imageId: myImageId, editRev: myEditRev, tier: tier,
+            exportId: myExportId, uri: nRes && nRes.uri ? nRes.uri : null,
+            url: dlUrl, name: fname
+          };
+          if (shareRow && shareBtn && lastArtifact.uri) {
             shareRow.classList.remove("hidden");
-            shareBtn.onclick = function () { window.__UW_NATIVE__.shareLastExport(fname); };
+            shareBtn.disabled = false;
           }
           if (nRes && nRes.saved && nRes.via === "photos") {
             dlText.textContent = "已儲存至系統相簿：" + fname + "（" + metaNote + "）。";
-          } else if (nRes && nRes.saved && nRes.via === "share") {
-            dlText.textContent = "已透過系統分享完成：" + fname + "（" + metaNote + "）。如需一鍵直存相簿，請於「設定 → 照片」允許加入照片。";
+          } else if (nRes && nRes.via === "denied") {
+            if (retryBtn && lastArtifact.uri) { retryBtn.classList.remove("hidden"); retryBtn.disabled = false; }
+            dlText.textContent = "未能寫入系統相簿（" + metaNote + "），相片已準備好；可點按「重試存相簿」或「系統分享」儲存。";
           } else {
-            dlText.textContent = "已完成還原（" + metaNote + "）。可點按「系統分享」儲存或傳送相片。";
+            dlText.textContent = "相片已準備好（" + metaNote + "）。可點按「系統分享」儲存或傳送相片。";
           }
           dlBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
           return;
@@ -3234,7 +3414,7 @@
           if (se && se.name === "AbortError") shareCancelled = true;
         }
         if (shared) {
-          dlText.textContent = "已儲存：" + fname + "（" + metaNote + "）。";
+          dlText.textContent = "已開啟分享選單：" + fname + "（" + metaNote + "）。";
         } else if (shareCancelled) {
           dlText.textContent = "已取消分享（" + metaNote + "）。可點按「導出相片」重新儲存。";
         } else {
@@ -3246,12 +3426,19 @@
         }
         dlBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
       } catch (e) {
-        showError("下載處理出錯：" + (e && e.message ? e.message : e) + "。試下揀「手機高清」級別再導出。");
+        if (e && e.message === "dl-cancelled") {
+          if (dlText) dlText.textContent = "";
+          if (dlBox) dlBox.classList.add("hidden");
+        } else {
+          if (dlText) dlText.textContent = "未能完成導出，相片調整仍然保留。";
+          showError("導出失敗：" + (e && e.message ? e.message : e) + "。相片調整仍然保留，建議改用「手機高清」再試。");
+        }
       } finally {
         dlStopProgress();
         dlRebuildBig(rel);
         dlSetLock(false);
-        btn.disabled = false; btn.textContent = dlBtnLabel();
+        syncExportReadyState();
+        btn.textContent = dlBtnLabel();
       }
     });
 
@@ -3839,18 +4026,16 @@
       // 結果推曝光桿連對比原圖都跟住變（用戶點名投訴）。origCanvas 而家只喺
       // developRawFull 用曝光 0 畫一次凍結，之後任何桿、任何掣都唔准再郁佢。
     }
-    function developRawFull(ev) {
+    function developRawFull(ev, rebuildOnly) {
       var img = developRawSampled(ev, fullW, fullH);
       if (!rawFullCanvas) rawFullCanvas = document.createElement("canvas");
       rawFullCanvas.width = fullW; rawFullCanvas.height = fullH;
       rawFullCanvas.getContext("2d").putImageData(img, 0, 0);
-      // 同步 origFull / origPv（AI 輸入同預覽基準）
+      // 同步 origFull（AI 輸入與後續導出基準）
       origFull.width = fullW; origFull.height = fullH;
       origFull.getContext("2d").drawImage(rawFullCanvas, 0, 0);
-      // v10.1 修復（RAW 一直失敗嘅真兇）：RAW 路徑唔經 buildCanvases，pvW/pvH 仲係 0，
-      // developRawPreview 用 0×0 砌 ImageData，WebKit 擲 IndexSizeError
-      //「The index is not in the allowed range」，再俾外層誤標做「RAW 解碼失敗」。
-      // 喺度跟 buildCanvases 同一公式補返預覽尺寸同畫布大小。
+      // P0-3: 導出後重建工作緩衝時，嚴禁重設或覆寫 origCanvas／resultCanvas
+      if (rebuildOnly) return;
       var scale = Math.min(1, PV_MAX / Math.max(fullW, fullH));
       pvW = Math.max(1, Math.round(fullW * scale));
       pvH = Math.max(1, Math.round(fullH * scale));
@@ -3858,7 +4043,7 @@
       resultCanvas.width = pvW; resultCanvas.height = pvH;
       origCanvas.width = pvW; origCanvas.height = pvH;
       developRawPreview(ev);
-      // v10.7：對比「原圖」＝曝光 0 開發版，喺解碼完成嗰刻畫一次，之後凍結。
+      // v10.7：對比「原圖」＝曝光 0 開發版，喺解碼完成嗰刻只畫一次，之後永久凍結。
       origCanvas.getContext("2d").putImageData(developRawSampled(0, pvW, pvH), 0, 0);
       buildFastCanvases(); // v10.4: RAW 預覽尺寸落實後整返細解像度設定
     }
@@ -3984,6 +4169,7 @@
       // 唔收就會出現「望住新預覽、按下載得到舊相」
       try { controls.classList.add("hidden"); actions.classList.add("hidden"); } catch (eH) {}
       var done = function () {};
+      var rawExifLocal = null;
       // v8: 每步獨立標記，出錯即知邊步死，唔使估
       function wasmDecode() {
         return (async function () {
@@ -3994,48 +4180,40 @@
             var LibRaw = LibRawMod.default || LibRawMod;
             step = "讀取檔案";
             buf = new Uint8Array(await file.arrayBuffer());
-            try { sourceExif = exifParseBytes(buf); } catch (e) {} // v11.0 F-04: 由 RAW 本身取 EXIF
+            try { rawExifLocal = exifParseBytes(buf); } catch (e) {} // P0-2: 暫存至區域變數，核對 loadSeq 後才寫入全域 sourceExif
             // v11.0 WP2b-2b: 先用內嵌 JPEG 出圖（createImageBitmap 直解，不經 f32 轉換）
             try {
               var jpg0 = extractEmbeddedJpeg(buf);
               if (jpg0) {
-                // P1-4（Stage 1 步驟 1）：唔好信 imageOrientation: 'none'——實測 Chrome 155
-                // 連 'none' 都阻止唔到 JPEG EXIF 轉向（預設／'none'／'from-image' 全部回
-                // 已轉向尺寸；resizeWidth 生效證明 options 有傳入）。所以唔靠選項，
-                // 改為由 JPEG 標頭讀 SOF 儲存尺寸，對比 bitmap 尺寸：如果已經調換咗，
-                // 即係瀏覽器已經轉過，drawOriented 就跳過旋轉（o0 當 1），避免雙重旋轉。
                 createImageBitmap(new Blob([jpg0], { type: "image/jpeg" })).then(function (bmp) {
-                  if (file.__seq !== loadSeq) return;
-                  if (rawMode && rawStore) return; // 正式解碼已完成，唔好蓋
-                  var w0 = bmp.width, h0 = bmp.height;
-                  if (!w0 || !h0) return;
-                  // 內嵌 JPEG 保留感測器方向（=> 橫向），正式解碼會按 EXIF 轉直。
-                  // 唔對正嘅話載入頭 2–3 秒畫面係打側嘅。
-                  var o0 = 1;
                   try {
-                    var jm0 = exifParseBytes(jpg0);
-                    o0 = (jm0 && jm0.orient) || (sourceExif && sourceExif.orient) || 1;
-                  } catch (eO) {}
-                  /* P1-4：瀏覽器已經轉過就唔好再轉——儲存尺寸 vs bitmap 尺寸調換咗即係已轉 */
-                  try {
-                    var sd0 = jpegStoredDims(jpg0);
-                    if (sd0 && sd0.w !== sd0.h && sd0.w === h0 && sd0.h === w0 && o0 !== 1) o0 = 1;
-                  } catch (eSD) {}
-                  var swap0 = o0 >= 5 && o0 <= 8;
-                  var sw0 = swap0 ? h0 : w0, sh0 = swap0 ? w0 : h0;
-                  var sc0 = Math.min(1, 1280 / Math.max(sw0, sh0));
-                  var cw = Math.max(1, Math.round(sw0 * sc0)), ch = Math.max(1, Math.round(sh0 * sc0));
-                  resultCanvas.width = cw; resultCanvas.height = ch;
-                  origCanvas.width = cw; origCanvas.height = ch;
-                  drawOriented(resultCanvas, bmp, cw, ch, o0);
-                  drawOriented(origCanvas, bmp, cw, ch, o0);
-                  try { bmp.close(); } catch (eBC) {} // ImageBitmap 24–64MB，唔好等 GC
-                  // 預覽階段只顯示影像舞台。**唔可以**顯示 controls/actions：
-                  // 嗰時 fullW/origFull/aiRawOut 全部仍然係上一張嘅值（或首次導入時為空），
-                  // 用戶一按導出就會下載到上一張相，拖滑桿亦會用舊 fastOrig 蓋住預覽。
-                  dropzone.classList.add("hidden"); stage.classList.remove("hidden");
-                  try { updateCompare(); } catch (eU) {}
-                  setStatus("busy", "預覽中，解碼緊…");
+                    if (file.__seq !== loadSeq) return;
+                    if (rawMode && rawStore) return; // 正式解碼已完成，唔好蓋
+                    var w0 = bmp.width, h0 = bmp.height;
+                    if (!w0 || !h0) return;
+                    var o0 = 1;
+                    try {
+                      var jm0 = exifParseBytes(jpg0);
+                      o0 = (jm0 && jm0.orient) || (rawExifLocal && rawExifLocal.orient) || 1;
+                    } catch (eO) {}
+                    try {
+                      var sd0 = jpegStoredDims(jpg0);
+                      if (sd0 && sd0.w !== sd0.h && sd0.w === h0 && sd0.h === w0 && o0 !== 1) o0 = 1;
+                    } catch (eSD) {}
+                    var swap0 = o0 >= 5 && o0 <= 8;
+                    var sw0 = swap0 ? h0 : w0, sh0 = swap0 ? w0 : h0;
+                    var sc0 = Math.min(1, 1280 / Math.max(sw0, sh0));
+                    var cw = Math.max(1, Math.round(sw0 * sc0)), ch = Math.max(1, Math.round(sh0 * sc0));
+                    resultCanvas.width = cw; resultCanvas.height = ch;
+                    origCanvas.width = cw; origCanvas.height = ch;
+                    drawOriented(resultCanvas, bmp, cw, ch, o0);
+                    drawOriented(origCanvas, bmp, cw, ch, o0);
+                    dropzone.classList.add("hidden"); stage.classList.remove("hidden");
+                    try { updateCompare(); } catch (eU) {}
+                    setStatus("busy", "預覽中，正在解碼 RAW…");
+                  } finally {
+                    try { bmp.close(); } catch (eBC) {} // 無論早退或完成必釋放 ImageBitmap
+                  }
                 }).catch(function () {});
               }
             } catch (e) {}
@@ -4119,6 +4297,7 @@
       })();
       work.then(function (r) {
         if (file.__seq !== loadSeq) { done(); return; } // v11.0 P2-8: 較舊的 RAW 唔好蓋過新圖
+        sourceExif = rawExifLocal;
         rawMode = true;
         if (r.u16) {
           rawStore = { u16: r.u16, max: r.max || 65535, w: r.w, h: r.h };
@@ -4164,7 +4343,11 @@
     function afterImageReady(kind) {
       aiFull = null; aiPv = null; aiRawOut = null; aiPvEv = null; aiPvSeg = null;
       wb = null; updateWbUI();
+      imageId++;
       photoSeq++;
+      editRev++;
+      aiBusy = false;
+      invalidateExportArtifact();
       personProb = null; personSeq = -1; personFromAi = false; // v10.5: 新相要重計人物
       ensurePerson(false);
       skinCache = null; skinCacheKey = "";
@@ -4180,7 +4363,6 @@
       stage.classList.remove("hidden");
       controls.classList.remove("hidden");
       actions.classList.remove("hidden");
-      try { $("downloadBtn").disabled = false; } catch (eDB) {}
       updateCompare();
       updateDlTierNotes();
       requestRender();
@@ -4191,12 +4373,19 @@
         window.__UW_EXT__.initBaselineSnapshot();
       }
       if (modelReady) runAI();
-      else setStatus("busy", "等緊 AI 模型載入…");
+      else {
+        setStatus("busy", "等緊 AI 模型載入…");
+        syncExportReadyState();
+      }
     }
 
     /* ============ 啟動 ============ */
     window.__UW_RENDER_HOOK__ = function (fast) { requestRender(!!fast); };
     window.__UW_GET_PHOTO_SEQ__ = function () { return photoSeq; };
+    window.__UW_HANDLE_FILE__ = handleFile;
+    window.__UW_BEGIN_IMPORT_TOKEN__ = function () { return ++importTokenSeq; };
+    window.__UW_IS_IMPORT_TOKEN_VALID__ = function (t) { return t === importTokenSeq; };
+    window.__UW_INVALIDATE_EXPORT__ = function () { editRev++; if (!dlBusy) invalidateExportArtifact(); };
     window.__UW_SKIN_HOOK__ = {
       get: function () { return !!skinOn; },
       set: function (v) {
@@ -4208,12 +4397,30 @@
     window.__UW_RELEASE_HOOK__ = releaseHeavyBuffers;
     window.__UW_IS_EXPORTING__ = function () { return !!dlBusy; };
     window.__UW_EXIT_HOOK__ = function () {
+      loadSeq++;
+      imageId++;
+      photoSeq++;
+      importTokenSeq++;
+      aiBusy = false;
+      invalidateExportArtifact();
       dlCacheDrop();
       setSampling(false);
       origImg = null; imgSrc = null; rawMode = false; fullW = 0; fullH = 0;
       releaseHeavyBuffers();
+      syncExportReadyState();
     };
     window.__UW_UPDATE_DL_NOTES__ = updateDlTierNotes;
+    // P0-4: 行動裝置（decodeMP < 20）預設即強制半尺寸解碼，收起無效開關並如實標示
+    (function syncRawCapabilityCard() {
+      if (DEV_TIER.decodeMP < 20) {
+        var tog = $("rawFullToggle");
+        var title = $("rawSwitchTitle");
+        var desc = $("rawSwitchDesc");
+        if (tog) { tog.checked = false; tog.disabled = true; tog.classList.add("hidden"); }
+        if (title) title.textContent = "Sony .ARW · 本機半尺寸解碼";
+        if (desc) desc.textContent = "針對行動裝置記憶體最佳化（上限 " + DEV_TIER.decodeMP + "MP），穩定處理 16-bit RAW";
+      }
+    })();
     buildProGroups(); // v5: 生成專業調整面板
     updateCompare();
     updateDlTierNotes(); // v10.12：開站即顯示呢部機嘅最高畫質上限，唔使等上傳先知
