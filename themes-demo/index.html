@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>水下調色 AquaRestore — 3 套介面樣板互動預覽（A / B / C）</title>
+<style>
+  :root {
+    --aqua: #85ced1;
+    --aqua-2: #6bbec2;
+    --aqua-deep: #2c868c;
+    --aqua-ink: #041f22;
+    --glass-rim: inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(255,255,255,0.06);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang TC", "PingFang HK", system-ui, sans-serif;
+    background: #07090d; color: #f4f7fa;
+    overflow: hidden;
+  }
+
+  /* ===== Top Demo Switcher Strip (always accessible) ===== */
+  .demo-bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 200;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+    background: rgba(12, 14, 19, 0.88);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+    display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+  }
+  .demo-seg {
+    display: inline-flex; padding: 3px; border-radius: 999px;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12);
+    gap: 2px;
+  }
+  .demo-btn {
+    border: 0; background: transparent; color: #b4beca;
+    font-family: inherit; font-size: 12px; font-weight: 700;
+    padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    transition: all 0.22s cubic-bezier(.22,1,.36,1);
+    white-space: nowrap;
+  }
+  .demo-btn.active {
+    background: var(--aqua); color: var(--aqua-ink);
+    box-shadow: 0 2px 12px rgba(133,206,209,0.4);
+  }
+  .demo-btn.screen-active {
+    background: rgba(255,255,255,0.18); color: #fff;
+  }
+
+  /* ===== Outer Stage: Mobile Fullscreen / Desktop iPhone Frame ===== */
+  .viewport-host {
+    position: fixed;
+    top: calc(52px + env(safe-area-inset-top));
+    left: 0; right: 0; bottom: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0;
+    overflow: hidden;
+  }
+  .app-shell {
+    width: 100%; height: 100%;
+    position: relative; overflow: hidden;
+    display: flex; flex-direction: column;
+    transition: background 0.35s ease, color 0.35s ease;
+  }
+  @media (min-width: 560px) {
+    .viewport-host { padding: 16px; }
+    .app-shell {
+      width: 393px;
+      height: min(812px, calc(100dvh - 88px));
+      border-radius: 46px;
+      border: 3px solid #2b303b;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,255,255,0.1);
+    }
+  }
+
+  svg.ic { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ===== Theme Variables ===== */
+  /* Theme A: Deep-Sea Optical Instrument (Halide / Dive Watch) */
+  .app-shell[data-theme="A"] {
+    --shell-bg: #090b0f;
+    --surface: linear-gradient(180deg, #141822 0%, #0b0e14 100%);
+    --surface-pill: rgba(16, 20, 28, 0.72);
+    --surface-border: rgba(255, 255, 255, 0.14);
+    --ink: #f4f7fa;
+    --ink-dim: #9aa4b4;
+    --accent: #85ced1;
+    --accent-bg: rgba(133, 206, 209, 0.16);
+    --accent-border: rgba(133, 206, 209, 0.48);
+    --btn-primary-bg: linear-gradient(145deg, #a6e3e6, #85ced1);
+    --btn-primary-ink: #042023;
+    --stage-bg: #000000;
+  }
+
+  /* Theme B: 2027 Sunlit Oceanic Editorial (Pearl White Light Mode!) */
+  .app-shell[data-theme="B"] {
+    --shell-bg: linear-gradient(180deg, #ecf7f8 0%, #f8fcfc 45%, #e3f2f3 100%);
+    --surface: rgba(255, 255, 255, 0.84);
+    --surface-pill: rgba(255, 255, 255, 0.86);
+    --surface-border: rgba(10, 52, 58, 0.12);
+    --ink: #081e22;
+    --ink-dim: #4d6a70;
+    --accent: #1d7f86;
+    --accent-bg: rgba(133, 206, 209, 0.28);
+    --accent-border: rgba(45, 143, 150, 0.45);
+    --btn-primary-bg: linear-gradient(135deg, #0b2d32 0%, #144e55 100%);
+    --btn-primary-ink: #effafa;
+    --stage-bg: #dcebec;
+  }
+  .app-shell[data-theme="B"].b-darkroom {
+    --shell-bg: #0c1014;
+    --surface: rgba(20, 25, 30, 0.9);
+    --surface-pill: rgba(26, 32, 38, 0.82);
+    --surface-border: rgba(255, 255, 255, 0.14);
+    --ink: #f2f7f8;
+    --ink-dim: #97a8ae;
+    --accent: #85ced1;
+    --accent-bg: rgba(133, 206, 209, 0.18);
+    --accent-border: rgba(133, 206, 209, 0.45);
+    --btn-primary-bg: linear-gradient(135deg, #9ce0e3 0%, #7ec9cc 100%);
+    --btn-primary-ink: #042124;
+    --stage-bg: #000000;
+  }
+
+  /* Theme C: Ocean Caustics Cinema (Midnight Blue Gradient + Glowing Glass) */
+  .app-shell[data-theme="C"] {
+    --shell-bg:
+      radial-gradient(115% 46% at 18% 6%, rgba(133, 206, 209, 0.34) 0%, rgba(22, 112, 134, 0.16) 44%, transparent 72%),
+      radial-gradient(90% 42% at 88% 84%, rgba(56, 168, 185, 0.22) 0%, transparent 65%),
+      linear-gradient(180deg, #061821 0%, #08202c 50%, #040d14 100%);
+    --surface: linear-gradient(150deg, rgba(133,206,209,0.16) 0%, rgba(10,34,46,0.66) 55%, rgba(6,20,28,0.86) 100%);
+    --surface-pill: linear-gradient(150deg, rgba(133,206,209,0.2) 0%, rgba(10,34,46,0.68) 60%, rgba(6,20,28,0.85) 100%);
+    --surface-border: rgba(162, 230, 234, 0.28);
+    --ink: #f2f9fa;
+    --ink-dim: #9ec5ca;
+    --accent: #85ced1;
+    --accent-bg: rgba(133, 206, 209, 0.22);
+    --accent-border: rgba(133, 206, 209, 0.55);
+    --btn-primary-bg: linear-gradient(135deg, #aef0f2 0%, #85ced1 60%, #58b4b9 100%);
+    --btn-primary-ink: #031e22;
+    --stage-bg: transparent;
+  }
+
+  .app-shell { background: var(--shell-bg); color: var(--ink); }
+
+  /* Animated Caustic Shimmer for Theme C (I01 / G03) */
+  .caustic-layer {
+    display: none;
+    position: absolute; top: -40px; left: -40px; right: -40px; height: 260px;
+    background: repeating-radial-gradient(circle at 50% 0%, rgba(133,206,209,0.13) 0px, transparent 22px, rgba(133,206,209,0.08) 44px);
+    pointer-events: none; z-index: 0;
+    animation: causticFloat 9s ease-in-out infinite alternate;
+  }
+  .app-shell[data-theme="C"] .caustic-layer { display: block; }
+  @keyframes causticFloat {
+    0% { transform: translateY(0) scale(1); opacity: 0.65; }
+    100% { transform: translateY(14px) scale(1.06); opacity: 0.9; }
+  }
+
+  /* ===== Screen Views ===== */
+  .screen {
+    position: relative; z-index: 2;
+    flex: 1 1 0%; min-height: 0;
+    display: none; flex-direction: column;
+    overflow: hidden;
+  }
+  .screen.active { display: flex; }
+
+  /* ===== HOME SCREEN ===== */
+  .home-top {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px 8px;
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 13px; border-radius: 999px;
+    font-size: 12px; font-weight: 700;
+    background: var(--surface-pill); border: 1px solid var(--surface-border);
+    color: var(--accent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    box-shadow: var(--glass-rim);
+  }
+  .dot-live {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+  .theme-action-pill {
+    padding: 6px 12px; border-radius: 999px; border: 1px solid var(--surface-border);
+    background: var(--surface-pill); color: var(--ink);
+    font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  }
+  .home-scroll {
+    flex: 1 1 0%; overflow-y: auto; scrollbar-width: none;
+    padding: 6px 20px calc(22px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column;
+  }
+  .home-scroll::-webkit-scrollbar { display: none; }
+
+  .eyebrow {
+    font-size: 10.5px; font-weight: 800; letter-spacing: 0.14em;
+    color: var(--accent); text-transform: uppercase; margin-bottom: 4px;
+  }
+  .home-h1 {
+    margin: 0; font-size: 28px; font-weight: 900; line-height: 1.15; letter-spacing: -0.025em;
+  }
+  .home-h1 em { font-style: normal; color: var(--accent); }
+  .home-desc {
+    margin: 7px 0 14px; font-size: 13px; color: var(--ink-dim); line-height: 1.5;
+  }
+
+  /* Interactive Live Before/After Hero Card on Home! */
+  .hero-compare-card {
+    width: 100%; height: 248px; border-radius: 24px; overflow: hidden;
+    position: relative; flex: none; margin-bottom: 14px;
+    border: 1px solid var(--surface-border);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.28);
+    cursor: ew-resize; touch-action: none; user-select: none;
+  }
+  .hero-compare-card img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none;
+  }
+  .hero-compare-card img.h-before {
+    filter: saturate(0.78) hue-rotate(12deg) brightness(0.86);
+    clip-path: inset(0 50% 0 0);
+  }
+  .hero-compare-card img.h-after {
+    filter: saturate(1.52) contrast(1.1) brightness(1.08) hue-rotate(-14deg);
+    clip-path: inset(0 0 0 50%);
+  }
+  .hero-split {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+    background: rgba(255,255,255,0.92); pointer-events: none;
+  }
+  .hero-knob {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    width: 34px; height: 34px; border-radius: 50%;
+    background: rgba(255,255,255,0.92); color: #062124;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 900; box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+  }
+  .hero-tag {
+    position: absolute; bottom: 10px; padding: 4px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 800; backdrop-filter: blur(12px); pointer-events: none;
+  }
+  .hero-tag.l { left: 10px; background: rgba(0,0,0,0.58); color: #fff; }
+  .hero-tag.r { right: 10px; background: rgba(133,206,209,0.9); color: #042023; }
+
+  .metric-row {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px;
+  }
+  .metric-card {
+    padding: 10px 6px; border-radius: 16px; text-align: center;
+    background: var(--surface); border: 1px solid var(--surface-border);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  }
+  .metric-card strong { display: block; font-size: 13.5px; font-weight: 800; color: var(--accent); }
+  .metric-card span { font-size: 10.5px; color: var(--ink-dim); font-weight: 600; }
+
+  .cta-main {
+    width: 100%; min-height: 52px; border-radius: 999px; border: 0;
+    background: var(--btn-primary-bg); color: var(--btn-primary-ink);
+    font-family: inherit; font-size: 15.5px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; gap: 9px;
+    cursor: pointer;
+    box-shadow: 0 12px 28px rgba(133,206,209,0.26), inset 0 1px 0 rgba(255,255,255,0.4);
+    transition: transform 0.16s ease;
+  }
+  .cta-main:active { transform: scale(0.97); }
+  .cta-sec {
+    width: 100%; min-height: 48px; border-radius: 999px; margin-top: 10px;
+    background: var(--surface-pill); border: 1px solid var(--surface-border);
+    color: var(--ink); font-family: inherit; font-size: 14px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    cursor: pointer; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    transition: transform 0.16s ease;
+  }
+  .cta-sec:active { transform: scale(0.97); }
+  .app-shell[data-theme="B"]:not(.b-darkroom) .cta-sec {
+    background: linear-gradient(135deg, #98dcdf, #85ced1);
+    color: #052326; border-color: rgba(133,206,209,0.6);
+  }
+  .home-foot {
+    margin-top: auto; padding-top: 14px; text-align: center;
+    font-size: 11px; color: var(--ink-dim);
+  }
+
+  /* ===== EDITOR SCREEN ===== */
+  .ed-navbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px 8px; gap: 8px; flex: 0 0 auto; z-index: 25;
+  }
+  .glass-group {
+    display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px;
+    background: var(--surface-pill); border: 1px solid var(--surface-border);
+    backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+    box-shadow: var(--glass-rim);
+  }
+  .g-icon-btn {
+    width: 36px; height: 36px; border-radius: 50%; border: 0; background: transparent;
+    color: var(--ink); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: all 0.18s ease;
+  }
+  .g-icon-btn:active { transform: scale(0.9); }
+  .g-icon-btn.on { background: var(--accent-bg); color: var(--accent); }
+  .g-export-btn {
+    height: 38px; padding: 0 16px; border-radius: 999px; border: 0;
+    background: var(--btn-primary-bg); color: var(--btn-primary-ink);
+    font-family: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 8px 20px rgba(133,206,209,0.3), inset 0 1px 0 rgba(255,255,255,0.45);
+  }
+  .g-export-btn:active { transform: scale(0.95); }
+
+  /* B04 Morphing Glass Popover from ••• */
+  .morph-pop {
+    position: absolute; top: 56px; right: 14px; width: 190px; z-index: 60;
+    border-radius: 20px; padding: 6px;
+    background: var(--surface-pill); border: 1px solid var(--surface-border);
+    backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px);
+    box-shadow: var(--glass-rim), 0 18px 40px rgba(0,0,0,0.45);
+    transform-origin: top right;
+    transform: scale(0.84) translateY(-8px);
+    opacity: 0; pointer-events: none;
+    transition: all 0.22s cubic-bezier(.22,1,.36,1);
+  }
+  .morph-pop.open {
+    transform: scale(1) translateY(0); opacity: 1; pointer-events: auto;
+  }
+  .morph-btn {
+    width: 100%; border: 0; background: transparent; color: var(--ink);
+    font-family: inherit; font-size: 13px; font-weight: 600;
+    padding: 10px 12px; border-radius: 13px; cursor: pointer;
+    display: flex; align-items: center; gap: 9px; text-align: left;
+  }
+  .morph-btn:hover { background: var(--accent-bg); }
+  .morph-btn.danger { color: #ff7878; }
+
+  /* Docked Histogram */
+  .hist-bar {
+    margin: 0 12px 6px; padding: 5px 12px; border-radius: 14px;
+    background: var(--surface); border: 1px solid var(--surface-border);
+    display: flex; align-items: center; justify-content: space-between;
+    flex: 0 0 auto;
+  }
+  .hist-bar.hidden { display: none; }
+  .hist-bar span { font-size: 11px; font-weight: 700; color: var(--ink-dim); }
+  .hist-bar svg { width: 148px; height: 30px; border-radius: 6px; background: rgba(0,0,0,0.28); }
+
+  /* Photo Stage */
+  .ed-stage-wrap {
+    flex: 1 1 0%; min-height: 0;
+    padding: 4px 12px 6px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: var(--stage-bg);
+  }
+  .app-shell[data-theme="A"] .ed-stage-wrap { padding: 0 0 4px; }
+
+  .ed-photo-box {
+    width: 100%; height: 100%; max-height: 310px;
+    border-radius: 18px; overflow: hidden; position: relative;
+    border: 1px solid var(--surface-border); background: #000;
+    cursor: ew-resize; touch-action: none; user-select: none;
+  }
+  .app-shell[data-theme="A"] .ed-photo-box { border-radius: 0; border-left: 0; border-right: 0; max-height: 340px; }
+
+  .ed-photo-box img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none;
+    transition: transform 0.14s ease-out;
+  }
+  .ed-photo-box img.ed-before {
+    filter: saturate(0.8) hue-rotate(12deg) brightness(0.86);
+    clip-path: inset(0 50% 0 0);
+  }
+  .ed-photo-box img.ed-after {
+    clip-path: inset(0 0 0 50%);
+  }
+  .ed-split {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+    background: rgba(255,255,255,0.92); pointer-events: none; z-index: 5;
+  }
+  .ed-knob {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    width: 34px; height: 34px; border-radius: 50%;
+    background: rgba(255,255,255,0.94); color: #062124;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 900; box-shadow: 0 4px 16px rgba(0,0,0,0.55);
+  }
+  .ed-tag {
+    position: absolute; top: 10px; padding: 4px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 800; backdrop-filter: blur(12px); z-index: 4; pointer-events: none;
+  }
+  .ed-tag.l { left: 10px; background: rgba(0,0,0,0.58); color: #fff; }
+  .ed-tag.r { right: 10px; background: rgba(133,206,209,0.88); color: #042023; }
+
+  /* Crop overlay */
+  .ed-crop-overlay {
+    display: none; position: absolute; inset: 0; z-index: 8; pointer-events: none;
+    align-items: center; justify-content: center;
+  }
+  .ed-crop-overlay.on { display: flex; }
+  .ed-crop-frame {
+    position: relative; border: 1px solid rgba(255,255,255,0.9);
+    box-shadow: 0 0 0 999px rgba(0,0,0,0.62);
+    transition: width 0.2s ease, height 0.2s ease;
+  }
+  .ed-crop-frame .cc { position:absolute; width:16px; height:16px; border-color:var(--aqua); border-style:solid; border-width:0; }
+  .ed-crop-frame .tl { top:0; left:0; border-top-width:3px; border-left-width:3px; }
+  .ed-crop-frame .tr { top:0; right:0; border-top-width:3px; border-right-width:3px; }
+  .ed-crop-frame .bl { bottom:0; left:0; border-bottom-width:3px; border-left-width:3px; }
+  .ed-crop-frame .br { bottom:0; right:0; border-bottom-width:3px; border-right-width:3px; }
+
+  .ed-meta {
+    width: 100%; display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 14px 2px; font-size: 11px; color: var(--ink-dim); font-weight: 600;
+  }
+  .ed-meta .m-status { color: var(--accent); font-family: "SF Mono", ui-monospace, monospace; }
+
+  /* ===== Control Dock ===== */
+  .ed-dock {
+    margin: 4px 10px 8px; padding: 12px 14px 12px; border-radius: 24px;
+    background: var(--surface); border: 1px solid var(--surface-border);
+    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+    box-shadow: var(--glass-rim);
+    flex: 0 0 auto;
+  }
+  .app-shell[data-theme="A"] .ed-dock {
+    margin: 0; border-radius: 22px 22px 0 0; border-bottom: 0; border-left: 0; border-right: 0;
+  }
+
+  /* Theme A Precision Dial Ruler (D05) */
+  .dial-box { display: none; margin-bottom: 10px; }
+  .app-shell[data-theme="A"] .dial-box { display: block; }
+  .dial-head {
+    display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;
+  }
+  .dial-head span { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink-dim); }
+  .dial-head strong { font-family: "SF Mono", ui-monospace, monospace; font-size: 20px; color: var(--accent); }
+  .dial-ruler {
+    height: 40px; border-radius: 12px; background: #07090e;
+    border: 1px solid rgba(255,255,255,0.1);
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 0 12px 7px; position: relative; cursor: ew-resize; touch-action: none;
+  }
+  .dial-tick { width: 1.5px; height: 9px; background: rgba(255,255,255,0.22); }
+  .dial-tick.m { height: 16px; background: rgba(255,255,255,0.48); }
+  .dial-needle {
+    position: absolute; top: 0; bottom: 0; left: 85%; width: 2.5px;
+    background: var(--aqua); box-shadow: 0 0 12px var(--aqua); pointer-events: none;
+  }
+
+  /* Theme C 1-Tap Dive Presets */
+  .preset-row {
+    display: none; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 10px;
+  }
+  .app-shell[data-theme="C"] .preset-row { display: grid; }
+  .preset-btn {
+    padding: 8px 6px; border-radius: 13px; border: 1px solid var(--surface-border);
+    background: rgba(255,255,255,0.06); color: var(--ink);
+    font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    transition: all 0.18s ease;
+  }
+  .preset-btn.on {
+    background: var(--accent-bg); border-color: var(--accent); color: #fff;
+    box-shadow: 0 0 14px rgba(133,206,209,0.28);
+  }
+
+  .ed-pane { display: none; }
+  .ed-pane.active { display: block; }
+
+  .sl-row {
+    display: grid; grid-template-columns: 64px 1fr 44px; align-items: center; gap: 10px;
+    margin: 7px 0;
+  }
+  .sl-row label { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+  .sl-row .val { font-size: 12.5px; font-weight: 800; color: var(--accent); text-align: right; font-variant-numeric: tabular-nums; }
+  .sl-row input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 28px;
+    background: transparent; margin: 0; cursor: pointer;
+  }
+  .sl-row input[type="range"]::-webkit-slider-runnable-track {
+    height: 5px; border-radius: 999px; background: rgba(133,206,209,0.28);
+  }
+  .sl-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; margin-top: -8.5px;
+    background: #fff; border: 2.5px solid var(--accent);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+  }
+
+  .chip-strip { display: flex; gap: 6px; margin-bottom: 8px; }
+  .c-chip {
+    flex: 1; height: 34px; border-radius: 999px; border: 1px solid var(--surface-border);
+    background: rgba(128,128,128,0.08); color: var(--ink-dim);
+    font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .c-chip.on { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent); }
+
+  /* Floating 6-Tab Bar */
+  .ed-tabbar {
+    margin: 0 10px calc(12px + env(safe-area-inset-bottom));
+    padding: 4px; border-radius: 999px;
+    background: var(--surface-pill); border: 1px solid var(--surface-border);
+    backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+    box-shadow: var(--glass-rim);
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px;
+    flex: 0 0 auto;
+  }
+  .app-shell[data-theme="A"] .ed-tabbar {
+    margin: 0; border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0;
+    padding: 6px 8px calc(10px + env(safe-area-inset-bottom));
+  }
+  .ed-tab {
+    height: 46px; border-radius: 999px; border: 0; background: transparent;
+    color: var(--ink-dim); font-family: inherit; font-size: 10px; font-weight: 700;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    cursor: pointer; transition: all 0.2s ease;
+  }
+  .ed-tab.on {
+    background: var(--accent-bg); color: var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.28);
+  }
+
+  /* Toast */
+  .toast {
+    position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%) translateY(12px);
+    padding: 9px 16px; border-radius: 999px; z-index: 90;
+    background: var(--btn-primary-bg); color: var(--btn-primary-ink);
+    font-size: 12.5px; font-weight: 800; white-space: nowrap;
+    opacity: 0; pointer-events: none; transition: all 0.24s ease;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+  <!-- Top Interactive Demo Switcher -->
+  <div class="demo-bar" role="toolbar" aria-label="切換 3 套設計樣板">
+    <div class="demo-seg">
+      <button class="demo-btn active" data-set-theme="A">方向 A · 光學儀器</button>
+      <button class="demo-btn" data-set-theme="B">方向 B · 淺色海光</button>
+      <button class="demo-btn" data-set-theme="C">方向 C · 深海焦散</button>
+    </div>
+    <div class="demo-seg">
+      <button class="demo-btn screen-active" data-set-screen="home">首頁</button>
+      <button class="demo-btn" data-set-screen="editor">編輯頁</button>
+    </div>
+  </div>
+
+  <div class="viewport-host">
+    <div class="app-shell" id="appShell" data-theme="A">
+      <div class="caustic-layer" aria-hidden="true"></div>
+
+      <!-- ===== SCREEN 1: HOME ===== -->
+      <section class="screen active" id="screenHome">
+        <div class="home-top">
+          <div class="status-pill"><span class="dot-live"></span>AI 離線引擎就緒</div>
+          <button class="theme-action-pill" id="bModeToggle" type="button" style="display:none;">☀ 切換暗房</button>
+        </div>
+        <div class="home-scroll">
+          <div class="eyebrow" id="homeEyebrow">OPTICAL UNDERWATER INSTRUMENT</div>
+          <h1 class="home-h1" id="homeTitle">一鍵還原<em>清水藍</em><br/>與通透潛水膚色</h1>
+          <p class="home-desc" id="homeDesc">內置 Shallow-UWnet 與 16-bit Sony RAW，拖動下方實拍卡即刻感受前後分別。</p>
+
+          <!-- Live Interactive Before/After Hero Card -->
+          <div class="hero-compare-card" id="heroCompare" aria-label="拖動對比原圖與還原">
+            <img class="h-before" id="heroBefore" src="../preview/sample-dive.jpg" alt="原圖" />
+            <img class="h-after" id="heroAfter" src="../preview/sample-dive.jpg" alt="AI 還原" />
+            <div class="hero-split" id="heroSplit"><div class="hero-knob">◂▸</div></div>
+            <span class="hero-tag l">原圖</span>
+            <span class="hero-tag r">AI 還原</span>
+          </div>
+
+          <div class="metric-row">
+            <div class="metric-card"><strong>100%</strong><span>本機離線</span></div>
+            <div class="metric-card"><strong>16-bit</strong><span>Sony ARW</span></div>
+            <div class="metric-card"><strong>49 項</strong><span>專業調色</span></div>
+          </div>
+
+          <button class="cta-main" id="goEditorBtn" type="button">
+            <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-4.5L11 16l-3-2.5L3 18"/></svg>
+            進入編輯頁試玩互動
+          </button>
+          <button class="cta-sec" id="goSampleBtn" type="button">
+            <svg class="ic" style="color:var(--accent)" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+            載入範例潛水相片
+          </button>
+          <div class="home-foot">PANTONE 14-4812 Aqua Splash · 互動樣板預覽</div>
+        </div>
+      </section>
+
+      <!-- ===== SCREEN 2: EDITOR ===== -->
+      <section class="screen" id="screenEditor">
+        <div class="ed-navbar">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <div class="glass-group">
+              <button class="g-icon-btn" id="edBackBtn" aria-label="返回首頁">
+                <svg class="ic" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+            </div>
+            <div class="glass-group">
+              <button class="g-icon-btn" id="edUndoBtn" aria-label="撤銷">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+              </button>
+              <button class="g-icon-btn" id="edRedoBtn" aria-label="重做" style="opacity:0.4;">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+              </button>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <div class="glass-group">
+              <button class="g-icon-btn on" id="edHistBtn" aria-label="RGB 直方圖">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 20V14"/><path d="M9 20V8"/><path d="M13 20V11"/><path d="M17 20V5"/></svg>
+              </button>
+              <button class="g-icon-btn" id="edMoreBtn" aria-label="更多選項">
+                <svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>
+              </button>
+            </div>
+            <button class="g-export-btn" id="edExportBtn" type="button">導出</button>
+          </div>
+        </div>
+
+        <!-- B04 Morphing Glass Menu -->
+        <div class="morph-pop" id="morphPop">
+          <button class="morph-btn" id="mToggleDark" type="button" style="display:none;">☀ 切換日光 / 暗房</button>
+          <button class="morph-btn" id="mSwap" type="button">換一張相片</button>
+          <button class="morph-btn danger" id="mReset" type="button">重置全部調整</button>
+          <button class="morph-btn" id="mInfo" type="button">私隱政策與說明</button>
+        </div>
+
+        <!-- Docked RGB Histogram -->
+        <div class="hist-bar" id="edHistBar">
+          <span>RGB 直方圖</span>
+          <svg viewBox="0 0 160 32" preserveAspectRatio="none">
+            <path d="M0 32 Q24 20 46 12 T92 16 T136 24 L160 32 Z" fill="rgba(255,95,95,0.48)"/>
+            <path d="M0 32 Q32 18 60 8 T110 12 T152 22 L160 32 Z" fill="rgba(72,224,148,0.48)"/>
+            <path d="M0 32 Q42 14 76 4 T128 9 T160 20 L160 32 Z" fill="rgba(133,206,209,0.58)"/>
+          </svg>
+        </div>
+
+        <!-- Live Photo Stage -->
+        <div class="ed-stage-wrap">
+          <div class="ed-photo-box" id="edCompare">
+            <img class="ed-before" id="edBefore" src="../preview/sample-dive.jpg" alt="原圖" />
+            <img class="ed-after" id="edAfter" src="../preview/sample-dive.jpg" alt="還原" />
+            <div class="ed-split" id="edSplit"><div class="ed-knob">◂▸</div></div>
+            <span class="ed-tag l">原圖</span>
+            <span class="ed-tag r">還原</span>
+            <div class="ed-crop-overlay" id="edCropOverlay">
+              <div class="ed-crop-frame" id="edCropFrame" style="width:76%;height:86%;">
+                <span class="cc tl"></span><span class="cc tr"></span>
+                <span class="cc bl"></span><span class="cc br"></span>
+              </div>
+            </div>
+          </div>
+          <div class="ed-meta">
+            <span class="m-status" id="edStatus">AI 還原完成 · 拖動對比</span>
+            <span id="edDim">預覽 1200 × 896</span>
+          </div>
+        </div>
+
+        <!-- Control Dock -->
+        <div class="ed-dock">
+          <!-- Direction A: Precision Dial Ruler (D05) -->
+          <div class="dial-box">
+            <div class="dial-head">
+              <span>AI RESTORE · PRECISION DIAL</span>
+              <strong id="dialVal">+85%</strong>
+            </div>
+            <div class="dial-ruler" id="dialRuler" title="左右拖動微調 AI 強度">
+              <span class="dial-tick"></span><span class="dial-tick"></span><span class="dial-tick m"></span><span class="dial-tick"></span><span class="dial-tick"></span>
+              <span class="dial-tick m"></span><span class="dial-tick"></span><span class="dial-tick"></span><span class="dial-tick m"></span><span class="dial-tick"></span>
+              <span class="dial-tick"></span><span class="dial-tick m"></span><span class="dial-tick"></span><span class="dial-tick"></span><span class="dial-tick m"></span>
+              <span class="dial-tick"></span><span class="dial-tick"></span><span class="dial-tick m"></span><span class="dial-tick"></span><span class="dial-tick"></span>
+              <div class="dial-needle" id="dialNeedle"></div>
+            </div>
+          </div>
+
+          <!-- Direction C: 1-Tap Dive Presets -->
+          <div class="preset-row">
+            <button class="preset-btn on" data-preset="reef">清水珊瑚</button>
+            <button class="preset-btn" data-preset="portrait">深海人像</button>
+            <button class="preset-btn" data-preset="dehaze">極淨去霧</button>
+          </div>
+
+          <!-- Pane: AI / Detail -->
+          <div class="ed-pane active" id="pane-main">
+            <div class="sl-row">
+              <label for="slAi">AI 強度</label>
+              <input type="range" id="slAi" min="0" max="100" value="85" />
+              <span class="val" id="slAiVal">85%</span>
+            </div>
+            <div class="sl-row">
+              <label for="slDehaze">去散射霧</label>
+              <input type="range" id="slDehaze" min="0" max="100" value="35" />
+              <span class="val" id="slDehazeVal">35</span>
+            </div>
+          </div>
+
+          <!-- Pane: Crop -->
+          <div class="ed-pane" id="pane-crop">
+            <div class="chip-strip">
+              <button class="c-chip" data-r="orig">原比例</button>
+              <button class="c-chip" data-r="1:1">1:1</button>
+              <button class="c-chip on" data-r="4:5">4:5 IG</button>
+              <button class="c-chip" data-r="16:9">16:9</button>
+            </div>
+            <div class="sl-row">
+              <label for="slAngle">水平拉直</label>
+              <input type="range" id="slAngle" min="-15" max="15" step="0.5" value="0" />
+              <span class="val" id="slAngleVal">0.0°</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6-Tab Bar -->
+        <div class="ed-tabbar">
+          <button class="ed-tab on" data-tab="ai"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg><span>AI</span></button>
+          <button class="ed-tab" data-tab="basic"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg><span>基礎</span></button>
+          <button class="ed-tab" data-tab="color"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4.2"/><circle cx="8.5" cy="14.5" r="4.2"/><circle cx="15.5" cy="14.5" r="4.2"/></svg><span>色彩</span></button>
+          <button class="ed-tab" data-tab="skin"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M5 20c1.4-3.5 4-5.2 7-5.2s5.6 1.7 7 5.2"/></svg><span>人像</span></button>
+          <button class="ed-tab" data-tab="detail"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 16H4L12 3z"/></svg><span>細節</span></button>
+          <button class="ed-tab" data-tab="crop"><svg class="ic" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg><span>構圖</span></button>
+        </div>
+      </section>
+
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+  const shell = document.getElementById("appShell");
+  const screenHome = document.getElementById("screenHome");
+  const screenEditor = document.getElementById("screenEditor");
+  const bModeToggle = document.getElementById("bModeToggle");
+  const mToggleDark = document.getElementById("mToggleDark");
+  const toast = document.getElementById("toast");
+
+  const themeCopy = {
+    A: { eyebrow: "OPTICAL UNDERWATER INSTRUMENT", desc: "Halide / 潛水錶質感：滿版水下實拍＋精密刻度撥盤＋浮動玻璃膠囊。" },
+    B: { eyebrow: "2027 SUNLIT OCEANIC EDITORIAL", desc: "珍珠海霧白配 Aqua Splash，船上日光超清，可一鍵切換暗房模式。" },
+    C: { eyebrow: "OCEAN CAUSTICS CINEMA STUDIO", desc: "午夜深海漸層＋流動水波焦散光紋＋發光玻璃與一鍵潛水場景預設。" }
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
+  }
+
+  function setTheme(t) {
+    shell.setAttribute("data-theme", t);
+    if (t !== "B") shell.classList.remove("b-darkroom");
+    bModeToggle.style.display = t === "B" ? "inline-flex" : "none";
+    mToggleDark.style.display = t === "B" ? "flex" : "none";
+    document.getElementById("homeEyebrow").textContent = themeCopy[t].eyebrow;
+    document.getElementById("homeDesc").textContent = themeCopy[t].desc;
+    document.querySelectorAll("[data-set-theme]").forEach(b => b.classList.toggle("active", b.dataset.setTheme === t));
+  }
+
+  function setScreen(s) {
+    screenHome.classList.toggle("active", s === "home");
+    screenEditor.classList.toggle("active", s === "editor");
+    document.querySelectorAll("[data-set-screen]").forEach(b => b.classList.toggle("screen-active", b.dataset.setScreen === s));
+    document.getElementById("morphPop").classList.remove("open");
+  }
+
+  document.querySelectorAll("[data-set-theme]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.setTheme)));
+  document.querySelectorAll("[data-set-screen]").forEach(b => b.addEventListener("click", () => setScreen(b.dataset.setScreen)));
+
+  function toggleBMode() {
+    shell.classList.toggle("b-darkroom");
+    const isDark = shell.classList.contains("b-darkroom");
+    bModeToggle.textContent = isDark ? "☀ 切換日光白" : "☾ 切換暗房";
+    showToast(isDark ? "已切換：暗房專業模式" : "已切換：船上日光白模式");
+  }
+  bModeToggle.addEventListener("click", toggleBMode);
+  mToggleDark.addEventListener("click", () => { document.getElementById("morphPop").classList.remove("open"); toggleBMode(); });
+
+  document.getElementById("goEditorBtn").addEventListener("click", () => setScreen("editor"));
+  document.getElementById("goSampleBtn").addEventListener("click", () => { setScreen("editor"); showToast("已載入範例潛水相片"); });
+  document.getElementById("edBackBtn").addEventListener("click", () => setScreen("home"));
+
+  // Interactive Before/After drag helper
+  function bindCompare(boxId, beforeId, afterId, splitId) {
+    const box = document.getElementById(boxId);
+    const bef = document.getElementById(beforeId);
+    const aft = document.getElementById(afterId);
+    const spl = document.getElementById(splitId);
+    let dragging = false;
+    function setPct(clientX) {
+      const r = box.getBoundingClientRect();
+      const p = Math.max(4, Math.min(96, ((clientX - r.left) / r.width) * 100));
+      bef.style.clipPath = `inset(0 ${100 - p}% 0 0)`;
+      aft.style.clipPath = `inset(0 0 0 ${p}%)`;
+      spl.style.left = p + "%";
+    }
+    box.addEventListener("pointerdown", e => { dragging = true; try { box.setPointerCapture(e.pointerId); } catch {} setPct(e.clientX); });
+    box.addEventListener("pointermove", e => { if (dragging) setPct(e.clientX); });
+    box.addEventListener("pointerup", () => { dragging = false; });
+    box.addEventListener("pointercancel", () => { dragging = false; });
+  }
+  bindCompare("heroCompare", "heroBefore", "heroAfter", "heroSplit");
+  bindCompare("edCompare", "edBefore", "edAfter", "edSplit");
+
+  // Live photo filter & geometry preview
+  const slAi = document.getElementById("slAi");
+  const slDehaze = document.getElementById("slDehaze");
+  const slAngle = document.getElementById("slAngle");
+  const edAfter = document.getElementById("edAfter");
+  const edBefore = document.getElementById("edBefore");
+
+  function updateVisual() {
+    const ai = Number(slAi.value) / 100;
+    const dh = Number(slDehaze.value) / 100;
+    const ang = Number(slAngle.value);
+    document.getElementById("slAiVal").textContent = slAi.value + "%";
+    document.getElementById("slDehazeVal").textContent = slDehaze.value;
+    document.getElementById("slAngleVal").textContent = (ang > 0 ? "+" : "") + ang.toFixed(1) + "°";
+    document.getElementById("dialVal").textContent = "+" + slAi.value + "%";
+    document.getElementById("dialNeedle").style.left = slAi.value + "%";
+
+    const sat = 0.85 + ai * 0.68 + dh * 0.14;
+    const con = 0.96 + ai * 0.14 + dh * 0.18;
+    const bri = 0.94 + ai * 0.14;
+    const hue = -15 * ai;
+    edAfter.style.filter = `saturate(${sat.toFixed(2)}) contrast(${con.toFixed(2)}) brightness(${bri.toFixed(2)}) hue-rotate(${hue.toFixed(1)}deg)`;
+
+    const sc = 1 + Math.abs(ang) * 0.025;
+    const tf = Math.abs(ang) > 0.01 ? `scale(${sc.toFixed(3)}) rotate(${ang}deg)` : "";
+    edAfter.style.transform = tf;
+    edBefore.style.transform = tf;
+  }
+  slAi.addEventListener("input", updateVisual);
+  slDehaze.addEventListener("input", updateVisual);
+  slAngle.addEventListener("input", updateVisual);
+  updateVisual();
+
+  // Draggable Precision Dial Ruler (Theme A)
+  const dialRuler = document.getElementById("dialRuler");
+  let dialDrag = false;
+  function setDial(clientX) {
+    const r = dialRuler.getBoundingClientRect();
+    const pct = Math.round(Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100)));
+    slAi.value = String(pct);
+    updateVisual();
+  }
+  dialRuler.addEventListener("pointerdown", e => { dialDrag = true; try { dialRuler.setPointerCapture(e.pointerId); } catch {} setDial(e.clientX); });
+  dialRuler.addEventListener("pointermove", e => { if (dialDrag) setDial(e.clientX); });
+  dialRuler.addEventListener("pointerup", () => { dialDrag = false; });
+
+  // Presets (Theme C)
+  const presets = { reef: [88, 35], portrait: [72, 18], dehaze: [95, 68] };
+  document.querySelectorAll(".preset-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.toggle("on", b === btn));
+      const [a, d] = presets[btn.dataset.preset];
+      slAi.value = String(a); slDehaze.value = String(d);
+      updateVisual();
+      showToast("已套用場景預設：" + btn.textContent);
+    });
+  });
+
+  // Histogram toggle & More Morph Menu (B04)
+  document.getElementById("edHistBtn").addEventListener("click", function () {
+    this.classList.toggle("on");
+    document.getElementById("edHistBar").classList.toggle("hidden", !this.classList.contains("on"));
+  });
+  const morphPop = document.getElementById("morphPop");
+  document.getElementById("edMoreBtn").addEventListener("click", e => {
+    e.stopPropagation();
+    morphPop.classList.toggle("open");
+  });
+  document.addEventListener("click", () => morphPop.classList.remove("open"));
+  document.getElementById("mReset").addEventListener("click", () => {
+    slAi.value = "85"; slDehaze.value = "0"; slAngle.value = "0"; updateVisual();
+    showToast("已重置全部調整");
+  });
+  document.getElementById("mSwap").addEventListener("click", () => setScreen("home"));
+  document.getElementById("mInfo").addEventListener("click", () => showToast("100% 本機離線運算 · 零資料收集"));
+  document.getElementById("edExportBtn").addEventListener("click", () => showToast("樣板預覽：正式版會直存 iPhone 相簿"));
+
+  // 6-Tab switching + Crop Overlay
+  const cropOverlay = document.getElementById("edCropOverlay");
+  const cropFrame = document.getElementById("edCropFrame");
+  document.querySelectorAll(".ed-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".ed-tab").forEach(t => t.classList.toggle("on", t === tab));
+      const isCrop = tab.dataset.tab === "crop";
+      document.getElementById("pane-main").classList.toggle("active", !isCrop);
+      document.getElementById("pane-crop").classList.toggle("active", isCrop);
+      cropOverlay.classList.toggle("on", isCrop);
+      document.getElementById("edStatus").textContent = isCrop ? "調整裁剪比例與水平角度" : "AI 還原完成 · 拖動對比";
+    });
+  });
+  const ratioSizes = { orig: ["96%", "96%"], "1:1": ["66%", "88%"], "4:5": ["58%", "90%"], "16:9": ["92%", "64%"] };
+  document.querySelectorAll(".c-chip").forEach(c => {
+    c.addEventListener("click", () => {
+      document.querySelectorAll(".c-chip").forEach(x => x.classList.toggle("on", x === c));
+      const [w, h] = ratioSizes[c.dataset.r];
+      cropFrame.style.width = w; cropFrame.style.height = h;
+      document.getElementById("edDim").textContent = c.dataset.r === "orig" ? "預覽 1200 × 896" : `預覽裁剪 (${c.dataset.r})`;
+    });
+  });
+
+  setTheme("A");
+})();
+</script>
+</body>
+</html>
