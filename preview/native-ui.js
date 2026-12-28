@@ -47,6 +47,9 @@
       isDark = !!dark;
       document.body.classList.toggle("darkroom-mode", isDark);
       if (metaTheme) metaTheme.setAttribute("content", isDark ? "#000000" : "#eef7f8");
+      if (window.__UW_NATIVE__ && typeof window.__UW_NATIVE__.setStatusBarTheme === "function") {
+        window.__UW_NATIVE__.setStatusBarTheme(isDark);
+      }
       if (homeTxt) homeTxt.textContent = isDark ? "日光" : "暗房";
       if (homeBtn) homeBtn.setAttribute("aria-label", isDark ? "切換日光白模式" : "切換暗房模式");
       if (moreTxt) moreTxt.textContent = isDark ? "切換日光白模式" : "切換暗房模式";

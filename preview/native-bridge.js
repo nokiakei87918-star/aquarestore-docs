@@ -11,8 +11,10 @@
 
   var cap = typeof window !== "undefined" ? window.Capacitor : null;
   var isNative = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+  var isAndroid = !!(cap && typeof cap.getPlatform === "function" && cap.getPlatform() === "android");
   var plugins = (cap && cap.Plugins) ? cap.Plugins : {};
   var exportArtifact = { uri: null, fileName: null, exportId: 0, sharing: false, pendingDelete: null };
+  var androidAlbumId = null;
 
   // ---- 收費開關（現階段關閉：全功能免費開放，先打磨好 App；日後決定收費再開啟） ----
   var ENABLE_IAP_GATE = false;
@@ -323,6 +325,51 @@
     }
   }
 
+  async function ensureAndroidAlbumId() {
+    if (!isAndroid || !plugins.Media) return null;
+    if (androidAlbumId) return androidAlbumId;
+    var albumName = "AquaRestore";
+    try {
+      var res = await plugins.Media.getAlbums();
+      var list = (res && Array.isArray(res.albums)) ? res.albums : [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].name === albumName && list[i].identifier) {
+          androidAlbumId = list[i].identifier;
+          return androidAlbumId;
+        }
+      }
+      if (typeof plugins.Media.createAlbum === "function") {
+        await plugins.Media.createAlbum({ name: albumName });
+        var res2 = await plugins.Media.getAlbums();
+        var list2 = (res2 && Array.isArray(res2.albums)) ? res2.albums : [];
+        for (var j = 0; j < list2.length; j++) {
+          if (list2[j] && list2[j].name === albumName && list2[j].identifier) {
+            androidAlbumId = list2[j].identifier;
+            return androidAlbumId;
+          }
+        }
+      }
+      if (typeof plugins.Media.getAlbumsPath === "function") {
+        var p = await plugins.Media.getAlbumsPath();
+        if (p && p.path) {
+          androidAlbumId = p.path;
+          return androidAlbumId;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function saveToDeviceGallery(uri) {
+    if (isAndroid) {
+      var aid = await ensureAndroidAlbumId();
+      if (!aid) throw new Error("無法建立 Android 相簿資料夾");
+      await plugins.Media.savePhoto({ path: uri, albumIdentifier: aid });
+    } else {
+      await plugins.Media.savePhoto({ path: uri });
+    }
+  }
+
   async function exportPhoto(blob, fname, exportId) {
     if (!isNative || !plugins.Filesystem) {
       return { saved: false, reason: "not_native" };
@@ -347,7 +394,7 @@
 
     if (plugins.Media && typeof plugins.Media.savePhoto === "function") {
       try {
-        await plugins.Media.savePhoto({ path: uri });
+        await saveToDeviceGallery(uri);
         haptic("success");
         return { saved: true, via: "photos", uri: uri, exportId: eid };
       } catch (mediaErr) {
@@ -367,7 +414,7 @@
       return { saved: false, via: "stale" };
     }
     try {
-      await plugins.Media.savePhoto({ path: exportArtifact.uri });
+      await saveToDeviceGallery(exportArtifact.uri);
       haptic("success");
       return { saved: true, via: "photos", uri: exportArtifact.uri, exportId: expectedExportId };
     } catch (err) {
@@ -402,15 +449,20 @@
     }
   }
 
+  function setStatusBarTheme(isDark) {
+    if (!isNative || !plugins.StatusBar) return;
+    try {
+      plugins.StatusBar.setStyle({ style: isDark ? "DARK" : "LIGHT" }).catch(function () {});
+      plugins.StatusBar.setBackgroundColor({ color: isDark ? "#000000" : "#eef7f8" }).catch(function () {});
+    } catch (e) {}
+  }
+
   function initNativeChrome() {
     if (!isNative) return;
-    document.documentElement.classList.add("ios-native");
-    if (plugins.StatusBar) {
-      try {
-        plugins.StatusBar.setStyle({ style: "DARK" }).catch(function () {});
-        plugins.StatusBar.setBackgroundColor({ color: "#04141d" }).catch(function () {});
-      } catch (e) {}
-    }
+    document.documentElement.classList.add(isAndroid ? "android-native" : "ios-native");
+    var isDark = false;
+    try { isDark = localStorage.getItem("uw_theme") === "dark"; } catch (e) {}
+    setStatusBarTheme(isDark);
     if (plugins.SplashScreen) {
       setTimeout(function () {
         try { plugins.SplashScreen.hide().catch(function () {}); } catch (e) {}
@@ -427,7 +479,9 @@
 
   window.__UW_NATIVE__ = {
     isNative: isNative,
+    isAndroid: isAndroid,
     haptic: haptic,
+    setStatusBarTheme: setStatusBarTheme,
     exportPhoto: exportPhoto,
     retrySaveToPhotos: retrySaveToPhotos,
     shareLastExport: shareLastExport,
