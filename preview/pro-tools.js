@@ -14,6 +14,10 @@
     }
   }
 
+  function toast(msg) {
+    if (typeof window.__UW_TOAST__ === "function") window.__UW_TOAST__(msg);
+  }
+
   function triggerRender(fast) {
     if (typeof window.__UW_RENDER_HOOK__ === "function") {
       window.__UW_RENDER_HOOK__(!!fast);
@@ -521,6 +525,7 @@
     haptic("light");
     history.idx--;
     applySnapshot(history.stack[history.idx]);
+    toast("已撤銷上一步");
   }
 
   function redo() {
@@ -528,6 +533,7 @@
     haptic("light");
     history.idx++;
     applySnapshot(history.stack[history.idx]);
+    toast("已重做");
   }
 
   // ---- 7. 雙擊／雙點滑桿單獨歸零（加入 10px 移動容差防拖動誤觸） ----
@@ -551,6 +557,7 @@
         valEl.classList.add("val-flash");
         setTimeout(function () { valEl.classList.remove("val-flash"); }, 350);
       }
+      toast("已歸零重設");
       pushSnapshot();
     }
 
@@ -775,6 +782,7 @@
         syncGeoUI();
         updateGeoPreview();
         if (typeof window.__UW_INVALIDATE_EXPORT__ === "function") window.__UW_INVALIDATE_EXPORT__();
+        toast("裁剪比例：" + (state.geo.ratio === "orig" ? "原圖" : state.geo.ratio));
         pushSnapshot();
       });
     });
@@ -796,6 +804,7 @@
         if (typeof window.__UW_FIT_STAGE__ === "function") window.__UW_FIT_STAGE__();
         updateGeoPreview();
         if (typeof window.__UW_INVALIDATE_EXPORT__ === "function") window.__UW_INVALIDATE_EXPORT__();
+        toast("已旋轉 90°");
         pushSnapshot();
       });
     }

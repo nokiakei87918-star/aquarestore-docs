@@ -334,6 +334,11 @@
       </header>
 
       <div class="errbox" id="errBox"></div>
+      <div class="ios-toast" id="iosToast" role="status" aria-live="polite"></div>
+      <div class="home-ambient" aria-hidden="true">
+        <span class="bubble-dot b1"></span><span class="bubble-dot b2"></span>
+        <span class="bubble-dot b3"></span><span class="bubble-dot b4"></span>
+      </div>
 
       <!-- 原生首頁頂部狀態列（未選相時顯示） -->
       <div class="home-topbar">
@@ -341,51 +346,69 @@
           <span class="ep-dot"></span>
           <span id="homeEnginePillText">AI 模型載入中…</span>
         </div>
-        <button class="ios-icon-btn" id="homeInfoBtn" type="button" aria-label="私隱與使用說明">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="16" x2="12" y2="12"></line>
-            <line x1="12" y1="8" x2="12.01" y2="8"></line>
-          </svg>
-        </button>
+        <div class="home-topbar-right">
+          <button class="theme-pill-btn" id="homeThemeBtn" type="button" aria-label="切換日光白或暗房模式">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+            <span id="homeThemeText">暗房</span>
+          </button>
+          <button class="ios-icon-btn" id="homeInfoBtn" type="button" aria-label="私隱與使用說明">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="16" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <!-- 原生編輯器頂部暗房導航列（Apple-native 無框按鈕，>=40px 舒適觸控區） -->
+      <!-- 原生編輯器頂部 iOS 26 懸浮液態玻璃導航列（選相後顯示） -->
       <nav class="ios-navbar" aria-label="編輯器工具列">
         <div class="nav-left">
-          <button class="nav-ghost-btn" id="navBackBtn" type="button" aria-label="返回主畫面">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
-            <span>返回</span>
-          </button>
-          <button class="nav-ghost-btn" id="navUndoBtn" type="button" aria-label="撤銷上一步" title="撤銷 (Undo)" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>
-          </button>
-          <button class="nav-ghost-btn" id="navRedoBtn" type="button" aria-label="重做下一步" title="重做 (Redo)" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"></path><path d="M4 20v-7a4 4 0 0 1 4-4h12"></path></svg>
-          </button>
+          <div class="nav-glass-cluster">
+            <button class="nav-ghost-btn" id="navBackBtn" type="button" aria-label="返回主畫面">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+          </div>
+          <div class="nav-glass-cluster">
+            <button class="nav-ghost-btn" id="navUndoBtn" type="button" aria-label="撤銷上一步" title="撤銷 (Undo)" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>
+            </button>
+            <button class="nav-ghost-btn" id="navRedoBtn" type="button" aria-label="重做下一步" title="重做 (Redo)" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"></path><path d="M4 20v-7a4 4 0 0 1 4-4h12"></path></svg>
+            </button>
+          </div>
         </div>
         <div class="nav-center-status" id="navCenterStatus">拖動中線對比原圖</div>
         <div class="nav-right">
-          <button class="nav-ghost-btn" id="navHistBtn" type="button" aria-label="顯示或隱藏 RGB 直方圖" title="RGB 直方圖">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18"/><path d="M5 20V14"/><path d="M9 20V8"/><path d="M13 20V11"/><path d="M17 20V5"/><path d="M21 20V13"/></svg>
-          </button>
-          <button class="nav-ghost-btn" id="navMoreBtn" type="button" aria-label="更多選項" title="更多選項">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
-          </button>
+          <div class="nav-glass-cluster">
+            <button class="nav-ghost-btn" id="navHistBtn" type="button" aria-label="顯示或隱藏 RGB 直方圖" title="RGB 直方圖">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18"/><path d="M5 20V14"/><path d="M9 20V8"/><path d="M13 20V11"/><path d="M17 20V5"/><path d="M21 20V13"/></svg>
+            </button>
+            <button class="nav-ghost-btn" id="navMoreBtn" type="button" aria-label="更多選項" title="更多選項">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+            </button>
+          </div>
           <button class="nav-export-btn" id="navExportBtn" type="button">導出</button>
         </div>
       </nav>
 
-      <!-- 原生全螢幕啟動首頁（保留 #dropzone ID 兼顧拖放） -->
+      <!-- 原生全螢幕啟動首頁（Direction B：2027 珍珠海光雜誌風 + 即時前後對比卡） -->
       <div class="dropzone" id="dropzone" role="region" aria-label="水下調色主畫面">
         <div class="hero-card" onclick="event.stopPropagation()">
-          <img class="hero-app-icon" src="./app-icon.png" alt="AquaRestore" />
-          <h2 class="hero-title">水下調色</h2>
-          <p class="hero-sub">AquaRestore · 本機離線 AI 水下色彩還原</p>
-          <div class="hero-chips">
-            <span class="hero-chip">AI 還原</span>
-            <span class="hero-chip">16-bit RAW</span>
-            <span class="hero-chip">人像美膚</span>
+          <div class="hero-eyebrow">OFFLINE AI UNDERWATER STUDIO</div>
+          <h2 class="hero-title">一鍵還原<em>清水藍</em><br />與通透潛水膚色</h2>
+          <p class="hero-sub">內置 Shallow-UWnet 與 16-bit Sony RAW，船宿無訊號即開即修。</p>
+          <div class="hero-compare-card" id="heroCompareCard" aria-label="拖動對比範例原圖與 AI 還原效果">
+            <img class="hc-before" id="hcBefore" src="./sample-dive.jpg" alt="水下原圖" />
+            <img class="hc-after" id="hcAfter" src="./sample-dive.jpg" alt="AI 還原效果" />
+            <div class="hc-split" id="hcSplit"><div class="hc-knob">◂▸</div></div>
+            <span class="hc-tag l">原圖</span>
+            <span class="hc-tag r">AI 還原</span>
+          </div>
+          <div class="hero-metrics">
+            <div class="hero-metric"><strong>100%</strong><span>本機離線</span></div>
+            <div class="hero-metric"><strong>16-bit</strong><span>Sony ARW</span></div>
+            <div class="hero-metric"><strong>49 項</strong><span>專業調色</span></div>
           </div>
           <button class="hero-cta-primary" id="heroPickBtn" type="button">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -408,7 +431,7 @@
             </span>
             <input type="checkbox" id="rawFullToggle" class="ios-switch" />
           </label>
-          <div class="hero-footnote">100% 裝置本機離線運算 · 相片絕不上傳</div>
+          <div class="hero-footnote">100% 裝置本機離線運算 · 相片絕不上傳 · 支援一鍵切換暗房模式</div>
         </div>
       </div>
       <input type="file" id="fileInput" accept=".arw,.jpg,.jpeg,.heic,.heif,.png,image/jpeg,image/heic,image/heif,image/png,image/*" class="hidden" />
@@ -446,8 +469,9 @@
         </div>
       </div>
 
-      <!-- 控制區（底部原生 Dock） -->
+      <!-- 控制區（底部懸浮液態玻璃 Dock） -->
       <div class="side" id="side">
+      <div class="dock-shell">
       <div class="dock-grabber-bar" id="dockGrabber" role="button" tabindex="0" aria-label="展開或收起調整面板">
         <span class="dock-grabber-pill"></span>
       </div>
@@ -560,6 +584,11 @@
             <input type="range" id="geoAngle" min="-15" max="15" step="0.5" value="0" />
             <span class="val" id="geoAngleVal">0.0°</span>
           </div>
+          <div class="angle-ruler-ticks" aria-hidden="true">
+            <span class="maj"></span><span></span><span></span><span></span><span class="maj"></span><span></span><span></span><span></span>
+            <span class="mid"></span>
+            <span></span><span></span><span></span><span class="maj"></span><span></span><span></span><span></span><span class="maj"></span>
+          </div>
           <div class="btnrow">
             <button class="btn" id="geoRotBtn" type="button">旋轉 90°</button>
             <button class="btn" id="geoFlipBtn" type="button">水平翻轉</button>
@@ -568,11 +597,13 @@
           <div class="note">水平拉直會自動微幅放大以消除四角黑邊；所有裁剪與旋轉於導出全解像度精準套用，原圖維持不變。</div>
         </div>
       </section>
+      </div><!-- /dock-shell -->
 
       <div class="actions hidden" id="actions">
         <div class="dltiers" role="radiogroup" aria-label="導出畫質">
           <label class="dltier">
             <input type="radio" name="dlTier" value="mobile" checked />
+            <span class="dltier-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg></span>
             <span class="dltier-title">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
               手機高清
@@ -581,6 +612,7 @@
           </label>
           <label class="dltier">
             <input type="radio" name="dlTier" value="max" />
+            <span class="dltier-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg></span>
             <span class="dltier-title">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><path d="M21 15l-5-4.5L11 15l-3-2.5L3 17"></path></svg>
               最高畫質
@@ -665,8 +697,8 @@
         </div>
       </div>
 
-      <!-- 原生更多選項表單 (••• Action Sheet) -->
-      <dialog class="ios-sheet" id="moreMenuDialog" closedby="any" aria-labelledby="moreDialogTitle">
+      <!-- 原生更多選項表單 (B04 液態玻璃變形 Popover) -->
+      <dialog class="ios-sheet morph-popover" id="moreMenuDialog" closedby="any" aria-labelledby="moreDialogTitle">
         <div class="sheet-top-grabber"></div>
         <div class="sheet-header">
           <h1 id="moreDialogTitle">更多選項</h1>
@@ -675,6 +707,10 @@
           </button>
         </div>
         <div class="action-sheet-list">
+          <button class="action-sheet-item" id="moreThemeBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+            <span id="moreThemeText">切換暗房模式</span>
+          </button>
           <button class="action-sheet-item" id="moreSwapBtn" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2.5"></rect><circle cx="8.5" cy="10" r="1.5"></circle><path d="M21 16l-5-4.5L11 16l-3-2.5L3 18"></path></svg>
             <span>換一張相片</span>
@@ -685,7 +721,7 @@
           </button>
           <button class="action-sheet-item" id="moreInfoBtn" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-            <span>私隱聲明與使用說明</span>
+            <span>私隱政策與說明</span>
           </button>
         </div>
       </dialog>

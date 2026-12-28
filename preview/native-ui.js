@@ -14,6 +14,107 @@
     }
   }
 
+  // H04 輕量浮動 Toast 提示（GPU 合成、零外部依賴）
+  var toastTimer = null;
+  function showToast(msg) {
+    var el = $("iosToast");
+    if (!el || !msg) return;
+    el.textContent = String(msg);
+    el.classList.add("show");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove("show");
+      toastTimer = null;
+    }, 1750);
+  }
+  window.__UW_TOAST__ = showToast;
+
+  // Direction B（日光海霧白）× 1鍵專業純黑暗房切換
+  function initThemeToggle() {
+    var isDark = false;
+    try {
+      isDark = localStorage.getItem("uw_theme") === "dark";
+    } catch (e) {}
+
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    var homeBtn = $("homeThemeBtn");
+    var homeTxt = $("homeThemeText");
+    var moreBtn = $("moreThemeBtn");
+    var moreTxt = $("moreThemeText");
+    var moreDialog = $("moreMenuDialog");
+
+    function applyTheme(dark, silent) {
+      isDark = !!dark;
+      document.body.classList.toggle("darkroom-mode", isDark);
+      if (metaTheme) metaTheme.setAttribute("content", isDark ? "#000000" : "#eef7f8");
+      if (homeTxt) homeTxt.textContent = isDark ? "日光" : "暗房";
+      if (homeBtn) homeBtn.setAttribute("aria-label", isDark ? "切換日光白模式" : "切換暗房模式");
+      if (moreTxt) moreTxt.textContent = isDark ? "切換日光白模式" : "切換暗房模式";
+      try { localStorage.setItem("uw_theme", isDark ? "dark" : "light"); } catch (e) {}
+      if (!silent) {
+        haptic("light");
+        showToast(isDark ? "已切換專業純黑暗房" : "已切換日光海霧白");
+      }
+    }
+
+    applyTheme(isDark, true);
+
+    if (homeBtn) {
+      homeBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        applyTheme(!isDark, false);
+      });
+    }
+    if (moreBtn) {
+      moreBtn.addEventListener("click", function () {
+        if (moreDialog && moreDialog.open) moreDialog.close();
+        applyTheme(!isDark, false);
+      });
+    }
+  }
+
+  // 主頁即時 Before / After 拖拉對比卡（獨立手勢，不誤觸選相）
+  function initHeroCompare() {
+    var card = $("heroCompareCard");
+    var beforeEl = $("hcBefore");
+    var afterEl = $("hcAfter");
+    var splitEl = $("hcSplit");
+    if (!card || !beforeEl || !afterEl || !splitEl) return;
+
+    var dragging = false;
+    function setSplit(pct) {
+      var p = Math.max(6, Math.min(94, pct));
+      splitEl.style.left = p.toFixed(1) + "%";
+      beforeEl.style.clipPath = "inset(0 " + (100 - p).toFixed(1) + "% 0 0)";
+      afterEl.style.clipPath = "inset(0 0 0 " + p.toFixed(1) + "%)";
+    }
+    function updateFromClientX(clientX) {
+      var r = card.getBoundingClientRect();
+      if (!r.width) return;
+      setSplit(((clientX - r.left) / r.width) * 100);
+    }
+
+    card.addEventListener("click", function (ev) { ev.stopPropagation(); });
+    card.addEventListener("pointerdown", function (ev) {
+      ev.stopPropagation();
+      dragging = true;
+      try { card.setPointerCapture(ev.pointerId); } catch (e) {}
+      updateFromClientX(ev.clientX);
+    });
+    card.addEventListener("pointermove", function (ev) {
+      if (!dragging) return;
+      ev.stopPropagation();
+      updateFromClientX(ev.clientX);
+    });
+    function endDrag(ev) {
+      if (!dragging) return;
+      dragging = false;
+      try { card.releasePointerCapture(ev.pointerId); } catch (e) {}
+    }
+    card.addEventListener("pointerup", endDrag);
+    card.addEventListener("pointercancel", endDrag);
+  }
+
   function isExporting() {
     return !!(typeof window.__UW_IS_EXPORTING__ === "function" && window.__UW_IS_EXPORTING__());
   }
@@ -316,7 +417,14 @@
       if (navStatus && !(window.__UW_EXT__ && window.__UW_EXT__.isSpotMode())) {
         var inCrop = $("stage") && $("stage").classList.contains("cropping");
         navStatus.classList.toggle("busy", !!isBusy);
-        navStatus.textContent = isBusy ? txt : (inCrop ? "調整裁剪比例與水平角度" : "拖動中線對比原圖");
+        var nextTxt = isBusy ? txt : (inCrop ? "調整裁剪比例與水平角度" : "拖動中線對比原圖");
+        if (navStatus.textContent !== nextTxt) {
+          navStatus.classList.add("swap-fade");
+          navStatus.textContent = nextTxt;
+          requestAnimationFrame(function () {
+            setTimeout(function () { navStatus.classList.remove("swap-fade"); }, 90);
+          });
+        }
       }
     }
     if (mStatus) {
@@ -490,6 +598,8 @@
 
   function init() {
     document.body.classList.add("native-shell");
+    initThemeToggle();
+    initHeroCompare();
     setupDialogLightDismiss();
     organizeTabs();
     bindNativeShellEvents();
