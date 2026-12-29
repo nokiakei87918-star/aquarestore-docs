@@ -29,6 +29,49 @@
   }
   window.__UW_TOAST__ = showToast;
 
+  // 原生液態玻璃確認彈窗（取代 window.confirm，適用於 F04 重新還原與離頁確認）
+  function openConfirmDialog(opts) {
+    return new Promise(function (resolve) {
+      var d = $("confirmDialog");
+      var titleEl = $("confirmTitle");
+      var descEl = $("confirmDesc");
+      var okBtn = $("confirmOkBtn");
+      var cancelBtn = $("confirmCancelBtn");
+      if (!d || !okBtn || !cancelBtn) {
+        resolve(true);
+        return;
+      }
+      if (titleEl) titleEl.textContent = (opts && opts.title) || "確認操作";
+      if (descEl) descEl.textContent = (opts && opts.message) || "";
+      okBtn.textContent = (opts && opts.okText) || "確定";
+      cancelBtn.textContent = (opts && opts.cancelText) || "取消";
+      okBtn.classList.toggle("danger", !!(opts && opts.danger));
+
+      var settled = false;
+      function finish(val) {
+        if (settled) return;
+        settled = true;
+        okBtn.removeEventListener("click", onOk);
+        cancelBtn.removeEventListener("click", onCancel);
+        d.removeEventListener("cancel", onCancel);
+        d.removeEventListener("close", onClose);
+        if (d.open) d.close();
+        resolve(val);
+      }
+      function onOk() { haptic("medium"); finish(true); }
+      function onCancel() { haptic("light"); finish(false); }
+      function onClose() { if (d.open) return; finish(false); }
+
+      okBtn.addEventListener("click", onOk);
+      cancelBtn.addEventListener("click", onCancel);
+      d.addEventListener("cancel", onCancel);
+      d.addEventListener("close", onClose);
+      if (typeof d.showModal === "function") d.showModal();
+      else d.setAttribute("open", "");
+    });
+  }
+  window.__UW_CONFIRM__ = openConfirmDialog;
+
   // Direction B（日光海霧白）× 1鍵專業純黑暗房切換
   function initThemeToggle() {
     var isDark = false;
@@ -307,29 +350,51 @@
     });
 
     var tabs = document.querySelectorAll(".ios-tab[data-tab]");
+    function selectTab(targetKey, silent) {
+      if (targetKey !== "ai" && typeof window.__UW_CANCEL_WB_SAMPLING__ === "function") {
+        window.__UW_CANCEL_WB_SAMPLING__();
+      }
+      tabs.forEach(function (t) {
+        var active = t.getAttribute("data-tab") === targetKey;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      Object.keys(panes).forEach(function (k) {
+        panes[k].classList.toggle("active", k === targetKey);
+      });
+      document.body.classList.remove("dock-compact");
+      controls.scrollTop = 0;
+      if (!silent) setTimeout(fitStageCanvas, 40);
+    }
+    window.__UW_RESET_TAB__ = function () { selectTab("ai", true); };
+
     tabs.forEach(function (btn) {
       btn.addEventListener("click", function () {
         haptic("light");
-        var targetKey = btn.getAttribute("data-tab");
-        tabs.forEach(function (t) {
-          var active = t === btn;
-          t.classList.toggle("active", active);
-          t.setAttribute("aria-selected", active ? "true" : "false");
-        });
-        Object.keys(panes).forEach(function (k) {
-          panes[k].classList.toggle("active", k === targetKey);
-        });
-        document.body.classList.remove("dock-compact");
-        controls.scrollTop = 0;
-        setTimeout(fitStageCanvas, 40);
+        selectTab(btn.getAttribute("data-tab"), false);
       });
     });
   }
 
-  function exitToHome() {
+  // F07：SPA 瀏覽器返回歷史管理＋未匯出離開確認
+  var inEditorHistory = false;
+  var exitingConfirmBusy = false;
+
+  function pushEditorHistory() {
+    if (inEditorHistory) return;
+    try {
+      if (!history.state || history.state.aquaView !== "home") {
+        history.replaceState({ aquaView: "home" }, "");
+      }
+      history.pushState({ aquaView: "editor" }, "");
+      inEditorHistory = true;
+    } catch (e) {}
+  }
+
+  function exitToHome(fromPopstate) {
     if (isExporting()) return;
     haptic("light");
-    ["exportDialog", "moreMenuDialog", "appInfoModal"].forEach(function (id) {
+    ["exportDialog", "moreMenuDialog", "appInfoModal", "confirmDialog"].forEach(function (id) {
       var d = $(id);
       if (d && d.open) d.close();
     });
@@ -366,6 +431,41 @@
     if (dz) dz.classList.remove("hidden");
     document.body.classList.remove("editor-active");
     document.body.classList.remove("dock-compact");
+
+    if (fromPopstate) {
+      inEditorHistory = false;
+    } else if (inEditorHistory) {
+      inEditorHistory = false;
+      try {
+        if (history.state && history.state.aquaView === "editor") {
+          history.replaceState({ aquaView: "home" }, "");
+        }
+      } catch (e) {}
+    }
+  }
+
+  function requestExitToHome(fromPopstate) {
+    if (isExporting() || exitingConfirmBusy) return;
+    var hasUnsaved = !!(typeof window.__UW_HAS_UNSAVED__ === "function" && window.__UW_HAS_UNSAVED__());
+    if (!hasUnsaved) {
+      exitToHome(!!fromPopstate);
+      return;
+    }
+    if (fromPopstate) {
+      // 先補回 editor 歷史紀錄防止瀏覽器真離站，待用戶確認先決定留或走
+      try { history.pushState({ aquaView: "editor" }, ""); inEditorHistory = true; } catch (e) {}
+    }
+    exitingConfirmBusy = true;
+    openConfirmDialog({
+      title: "放棄未匯出的調整？",
+      message: "你對相片所作的調整尚未匯出，離開編輯器將會遺失目前進度。",
+      okText: "放棄離開",
+      cancelText: "繼續編輯",
+      danger: true
+    }).then(function (ok) {
+      exitingConfirmBusy = false;
+      if (ok) exitToHome(false);
+    });
   }
 
   function bindNativeShellEvents() {
@@ -380,12 +480,23 @@
       if (!active) {
         document.body.classList.remove("dock-compact");
       } else {
+        pushEditorHistory();
         requestAnimationFrame(function () {
           fitStageCanvas();
           setTimeout(fitStageCanvas, 120);
         });
       }
     }
+
+    window.addEventListener("popstate", function () {
+      if (document.body.classList.contains("editor-active")) {
+        requestExitToHome(true);
+      } else if (history.state && history.state.aquaView === "editor") {
+        // 前進鍵誤入無相片嘅 editor 歷史時保持留於主畫面
+        inEditorHistory = false;
+        try { history.replaceState({ aquaView: "home" }, ""); } catch (e) {}
+      }
+    });
     if (dz) {
       new MutationObserver(syncEditorMode).observe(dz, { attributes: true, attributeFilter: ["class"] });
       syncEditorMode();
@@ -449,7 +560,7 @@
     var exportDialog = $("exportDialog");
     var exportClose = $("exportDialogClose");
 
-    if (navBack) navBack.addEventListener("click", exitToHome);
+    if (navBack) navBack.addEventListener("click", function () { requestExitToHome(false); });
 
     if (navMore && moreDialog) {
       navMore.addEventListener("click", function () {

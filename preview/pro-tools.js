@@ -268,12 +268,13 @@
     return { cw: cw, ch: ch, rw: rw, rh: rh, swap: swap };
   }
 
-  // 預覽與導出共用：計算旋轉 deg 時保證覆蓋目標框 (cw, ch) 且零黑角嘅最小放大倍率
+  // 預覽與導出共用：計算旋轉 deg 時保證覆蓋目標框 (cw, ch) 且零黑角嘅最小放大倍率（含 0.8% 亞像素安全邊距防 1px 黑角）
   function requiredFillScale(rw, rh, cw, ch, deg) {
     var rad = Math.abs(deg) * Math.PI / 180;
     if (rad < 1e-4) return 1;
     var c = Math.cos(rad), s = Math.sin(rad);
-    return Math.max(1, (cw * c + ch * s) / Math.max(1, rw), (cw * s + ch * c) / Math.max(1, rh));
+    var base = Math.max(1, (cw * c + ch * s) / Math.max(1, rw), (cw * s + ch * c) / Math.max(1, rh));
+    return base * 1.008;
   }
 
   function applyExportGeometry(srcCanvas) {
@@ -385,16 +386,19 @@
       window.__UW_UPDATE_DL_NOTES__();
     }
 
-    // 更新尺寸標籤（放於頂欄中央閒置時或畫布下方，唔遮相片）
+    // 更新尺寸標籤（放於畫布下方，旋轉 90°／裁剪後立即同步寬高與標記）
     var dimPill = $("dimPill");
     if (dimPill && w > 0 && h > 0 && !dimPill.classList.contains("hidden")) {
+      var tags = [];
+      if (g.ratio !== "orig") tags.push(g.ratio);
+      if ((g.rot90 % 360) !== 0) tags.push(g.rot90 + "°");
       dimPill.textContent = hasActiveGeo()
-        ? ("預覽 " + box.cw + " × " + box.ch + (g.ratio !== "orig" ? " (" + g.ratio + ")" : ""))
+        ? ("預覽 " + box.cw + " × " + box.ch + (tags.length ? " (" + tags.join(" · ") + ")" : ""))
         : ("預覽 " + w + " × " + h);
     }
   }
 
-  // ---- 5. 即時迷你 RGB 直方圖 ----
+  // ---- 5. 即時迷你 RGB 直方圖（F15：高對比、抗尖峰壓縮、三通道清晰可讀） ----
   function updateHistogram() {
     var wrap = $("histOverlay");
     var hc = $("histCanvas");
@@ -410,38 +414,62 @@
     var rH = new Uint32Array(64);
     var gH = new Uint32Array(64);
     var bH = new Uint32Array(64);
-    var step = Math.max(4, Math.floor((w * h) / 14000) * 4);
-    var maxV = 1;
+    var step = Math.max(4, Math.floor((w * h) / 18000) * 4);
+    var maxAll = 1, maxInner = 0;
     for (var i = 0; i < data.length; i += step) {
-      var rv = ++rH[data[i] >> 2];
-      var gv = ++gH[data[i + 1] >> 2];
-      var bv = ++bH[data[i + 2] >> 2];
-      if (rv > maxV) maxV = rv;
-      if (gv > maxV) maxV = gv;
-      if (bv > maxV) maxV = bv;
+      var rb = data[i] >> 2, gb = data[i + 1] >> 2, bb = data[i + 2] >> 2;
+      var rv = ++rH[rb], gv = ++gH[gb], bv = ++bH[bb];
+      if (rv > maxAll) maxAll = rv;
+      if (gv > maxAll) maxAll = gv;
+      if (bv > maxAll) maxAll = bv;
+      if (rb > 0 && rb < 63 && rv > maxInner) maxInner = rv;
+      if (gb > 0 && gb < 63 && gv > maxInner) maxInner = gv;
+      if (bb > 0 && bb < 63 && bv > maxInner) maxInner = bv;
     }
+    var scaleMax = maxInner > 0 ? Math.max(maxInner * 1.05, maxAll * 0.25) : maxAll;
 
     var cw = hc.width, ch = hc.height;
     var hctx = hc.getContext("2d");
     hctx.clearRect(0, 0, cw, ch);
-    hctx.globalCompositeOperation = "screen";
 
-    function drawChan(arr, color) {
+    // 參考刻度線（25% / 50% / 75%）
+    hctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    hctx.lineWidth = 1;
+    [0.25, 0.5, 0.75].forEach(function (frac) {
+      var gx = Math.round(cw * frac) + 0.5;
+      hctx.beginPath(); hctx.moveTo(gx, 0); hctx.lineTo(gx, ch); hctx.stroke();
+    });
+
+    hctx.globalCompositeOperation = "screen";
+    function drawChan(arr, fillCol, strokeCol) {
       hctx.beginPath();
       hctx.moveTo(0, ch);
       for (var x = 0; x < 64; x++) {
         var px = (x / 63) * cw;
-        var py = ch - Math.min(1, arr[x] / (maxV * 0.92)) * (ch - 3);
+        var norm = Math.min(1, arr[x] / scaleMax);
+        var py = ch - Math.pow(norm, 0.78) * (ch - 5);
         hctx.lineTo(px, py);
       }
       hctx.lineTo(cw, ch);
       hctx.closePath();
-      hctx.fillStyle = color;
+      hctx.fillStyle = fillCol;
       hctx.fill();
+
+      hctx.beginPath();
+      for (var x2 = 0; x2 < 64; x2++) {
+        var px2 = (x2 / 63) * cw;
+        var norm2 = Math.min(1, arr[x2] / scaleMax);
+        var py2 = ch - Math.pow(norm2, 0.78) * (ch - 5);
+        if (x2 === 0) hctx.moveTo(px2, py2);
+        else hctx.lineTo(px2, py2);
+      }
+      hctx.strokeStyle = strokeCol;
+      hctx.lineWidth = 1.4;
+      hctx.stroke();
     }
-    drawChan(rH, "rgba(255, 82, 82, 0.48)");
-    drawChan(gH, "rgba(56, 217, 128, 0.48)");
-    drawChan(bH, "rgba(68, 160, 255, 0.52)");
+    drawChan(rH, "rgba(255, 86, 86, 0.44)", "rgba(255, 118, 118, 0.92)");
+    drawChan(gH, "rgba(56, 224, 134, 0.44)", "rgba(96, 240, 162, 0.92)");
+    drawChan(bH, "rgba(74, 168, 255, 0.48)", "rgba(116, 194, 255, 0.95)");
     hctx.globalCompositeOperation = "source-over";
   }
 
@@ -557,7 +585,9 @@
         valEl.classList.add("val-flash");
         setTimeout(function () { valEl.classList.remove("val-flash"); }, 350);
       }
-      toast("已歸零重設");
+      var sfx = inp.getAttribute("data-suffix") || "";
+      if (Number(def) === 0) toast("已歸零重設");
+      else toast("已重設為預設值（" + def + sfx + "）");
       pushSnapshot();
     }
 
@@ -616,6 +646,193 @@
 
     var skinBtn = $("skinBtn");
     if (skinBtn) skinBtn.addEventListener("click", function () { setTimeout(pushSnapshot, 0); });
+
+    // F16：點擊任何滑桿數值 (.val) 開啟內聯精確數字輸入框（自動夾界、無效還原提示）
+    controls.addEventListener("click", function (ev) {
+      var valSpan = ev.target && ev.target.closest ? ev.target.closest(".row > .val") : null;
+      if (!valSpan || valSpan.querySelector("input.val-edit-input")) return;
+      var row = valSpan.closest(".row");
+      var inp = row ? row.querySelector('input[type="range"]') : null;
+      if (!inp || inp.disabled) return;
+
+      ev.stopPropagation();
+      var origVal = inp.value;
+      var origText = valSpan.textContent;
+      var minV = parseFloat(inp.min); if (isNaN(minV)) minV = -100;
+      var maxV = parseFloat(inp.max); if (isNaN(maxV)) maxV = 100;
+      var stepV = parseFloat(inp.step); if (isNaN(stepV) || stepV <= 0) stepV = 1;
+      var decimals = (String(stepV).indexOf(".") >= 0) ? String(stepV).split(".")[1].length : 0;
+
+      var editor = document.createElement("input");
+      editor.type = "text";
+      editor.setAttribute("inputmode", "decimal");
+      editor.className = "val-edit-input";
+      editor.value = origVal;
+      editor.setAttribute("aria-label", "精確數值輸入");
+
+      valSpan.textContent = "";
+      valSpan.appendChild(editor);
+      editor.focus();
+      editor.select();
+
+      var done = false;
+      function finish(commit) {
+        if (done) return;
+        done = true;
+        var raw = String(editor.value || "").trim();
+        if (editor.parentNode === valSpan) valSpan.removeChild(editor);
+        if (!commit) {
+          valSpan.textContent = origText;
+          return;
+        }
+        if (!raw || !/^[+-]?(\d+\.?\d*|\.\d+)$/.test(raw)) {
+          valSpan.textContent = origText;
+          toast("輸入無效，已還原原值");
+          return;
+        }
+        var num = parseFloat(raw);
+        if (!isFinite(num)) {
+          valSpan.textContent = origText;
+          toast("輸入無效，已還原原值");
+          return;
+        }
+        var clamped = Math.max(minV, Math.min(maxV, num));
+        var snapped = minV + Math.round((clamped - minV) / stepV) * stepV;
+        snapped = Math.max(minV, Math.min(maxV, snapped));
+        var formatted = decimals > 0 ? Number(snapped.toFixed(decimals)).toString() : String(Math.round(snapped));
+        inp.value = formatted;
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+        updateSliderTrack(inp);
+        if (valSpan.textContent === "") {
+          var sfx = inp.getAttribute("data-suffix") || "";
+          valSpan.textContent = formatted + sfx;
+        }
+        if (Math.abs(clamped - num) > 1e-6) {
+          toast("已自動夾至有效範圍（" + formatted + "）");
+        }
+      }
+
+      editor.addEventListener("keydown", function (ke) {
+        if (ke.key === "Enter") { ke.preventDefault(); finish(true); }
+        else if (ke.key === "Escape") { ke.preventDefault(); finish(false); }
+      });
+      editor.addEventListener("blur", function () { finish(true); });
+    });
+  }
+
+  // ---- F16：相片預覽縮放（滾輪／雙指）與平移（僅作用於顯示層，不影響對比拖動與匯出） ----
+  var zoomState = { scale: 1, tx: 0, ty: 0 };
+  var pinchPointers = new Map();
+  var pinchStart = null;
+  var panDrag = null;
+
+  function applyZoomTransform() {
+    var st = $("stage");
+    var zBtn = $("zoomResetBtn");
+    if (!st) return;
+    if (zoomState.scale <= 1.005) {
+      zoomState.scale = 1; zoomState.tx = 0; zoomState.ty = 0;
+      st.style.transform = "";
+      st.classList.remove("zoomed");
+      if (zBtn) zBtn.classList.add("hidden");
+    } else {
+      var maxTx = (st.offsetWidth || 300) * (zoomState.scale - 1) * 0.52;
+      var maxTy = (st.offsetHeight || 300) * (zoomState.scale - 1) * 0.52;
+      zoomState.tx = Math.max(-maxTx, Math.min(maxTx, zoomState.tx));
+      zoomState.ty = Math.max(-maxTy, Math.min(maxTy, zoomState.ty));
+      st.style.transform = "translate(" + zoomState.tx.toFixed(1) + "px, " + zoomState.ty.toFixed(1) + "px) scale(" + zoomState.scale.toFixed(3) + ")";
+      st.classList.add("zoomed");
+      if (zBtn) {
+        zBtn.textContent = Math.round(zoomState.scale * 100) + "% · 重置";
+        zBtn.classList.remove("hidden");
+      }
+    }
+  }
+
+  function setZoom(nextScale, nextTx, nextTy) {
+    zoomState.scale = Math.max(1, Math.min(4, Number(nextScale) || 1));
+    if (typeof nextTx === "number") zoomState.tx = nextTx;
+    if (typeof nextTy === "number") zoomState.ty = nextTy;
+    applyZoomTransform();
+  }
+
+  function resetZoom() {
+    setZoom(1, 0, 0);
+  }
+
+  function bindStageZoomPan() {
+    var wrap = $("canvasStageWrap");
+    var st = $("stage");
+    var zBtn = $("zoomResetBtn");
+    if (zBtn) {
+      zBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        haptic("light");
+        resetZoom();
+      });
+    }
+    if (!wrap || !st) return;
+
+    wrap.addEventListener("wheel", function (ev) {
+      if (!document.body.classList.contains("editor-active")) return;
+      ev.preventDefault();
+      var factor = ev.deltaY < 0 ? 1.15 : (1 / 1.15);
+      setZoom(zoomState.scale * factor, zoomState.tx, zoomState.ty);
+    }, { passive: false });
+
+    wrap.addEventListener("dblclick", function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest("#zoomResetBtn")) return;
+      if (zoomState.scale > 1.01) { resetZoom(); toast("已重置相片縮放"); }
+    });
+
+    st.addEventListener("pointerdown", function (ev) {
+      if (state.spotMode || st.classList.contains("sampling")) return;
+      pinchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pinchPointers.size === 2) {
+        panDrag = null;
+        var pts = Array.from(pinchPointers.values());
+        pinchStart = {
+          dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1,
+          scale: zoomState.scale
+        };
+        return;
+      }
+      if (zoomState.scale > 1.01) {
+        var div = $("divider");
+        if (div) {
+          var dr = div.getBoundingClientRect();
+          if (Math.abs(ev.clientX - (dr.left + dr.width / 2)) <= 24) return;
+        }
+        panDrag = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, tx: zoomState.tx, ty: zoomState.ty };
+        try { st.setPointerCapture(ev.pointerId); } catch (e) {}
+      }
+    });
+
+    st.addEventListener("pointermove", function (ev) {
+      if (pinchPointers.has(ev.pointerId)) {
+        pinchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      }
+      if (pinchPointers.size === 2 && pinchStart) {
+        var pts = Array.from(pinchPointers.values());
+        var dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        setZoom(pinchStart.scale * (dist / pinchStart.dist), zoomState.tx, zoomState.ty);
+        return;
+      }
+      if (panDrag && panDrag.id === ev.pointerId) {
+        zoomState.tx = panDrag.tx + (ev.clientX - panDrag.sx);
+        zoomState.ty = panDrag.ty + (ev.clientY - panDrag.sy);
+        applyZoomTransform();
+      }
+    });
+
+    function clearPointer(ev) {
+      pinchPointers.delete(ev.pointerId);
+      if (pinchPointers.size < 2) pinchStart = null;
+      if (panDrag && panDrag.id === ev.pointerId) panDrag = null;
+    }
+    st.addEventListener("pointerup", clearPointer);
+    st.addEventListener("pointercancel", clearPointer);
   }
 
   // ---- 8. UI 同步 ----
@@ -683,14 +900,35 @@
     if (state.histVisible) updateHistogram();
   }
 
-  function resetForNewPhoto() {
+  function resetDehaze() {
     state.dehaze = 0;
-    state.spots = [];
-    state.spotMode = false;
-    state.geo = { ratio: "orig", angle: 0, rot90: 0, flipX: false };
     var dh = $("p_dehaze"), dhv = $("p_dehazeVal");
     if (dh) { dh.value = "0"; updateSliderTrack(dh); }
     if (dhv) dhv.textContent = "0";
+  }
+
+  function hasProAdjustments() {
+    return state.dehaze !== 0 || state.spots.length > 0 || hasActiveGeo();
+  }
+
+  function resetProAdjustments() {
+    resetDehaze();
+    state.spots = [];
+    state.spotMode = false;
+    state.geo = { ratio: "orig", angle: 0, rot90: 0, flipX: false };
+    syncSpotUI();
+    syncGeoUI();
+    updateAllSliderTracks();
+    if (typeof window.__UW_FIT_STAGE__ === "function") window.__UW_FIT_STAGE__();
+    updateGeoPreview();
+  }
+
+  function resetForNewPhoto() {
+    resetZoom();
+    resetDehaze();
+    state.spots = [];
+    state.spotMode = false;
+    state.geo = { ratio: "orig", angle: 0, rot90: 0, flipX: false };
     syncSpotUI();
     syncGeoUI();
     updateGeoPreview();
@@ -875,6 +1113,7 @@
     });
 
     bindSliderResetAndHistory();
+    bindStageZoomPan();
     syncSpotUI();
     syncGeoUI();
     updateUndoRedoButtons();
@@ -915,7 +1154,14 @@
       updateGeoPreview();
       if (state.histVisible) updateHistogram();
     },
+    resetDehaze: resetDehaze,
+    hasProAdjustments: hasProAdjustments,
+    resetProAdjustments: resetProAdjustments,
     resetForNewPhoto: resetForNewPhoto,
+    isZoomed: function () { return zoomState.scale > 1.01; },
+    getZoom: function () { return Object.assign({}, zoomState); },
+    setZoom: setZoom,
+    resetZoom: resetZoom,
     getState: function () {
       return {
         dehaze: state.dehaze,

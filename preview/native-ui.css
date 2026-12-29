@@ -215,14 +215,13 @@ body.native-shell .dropzone.hidden { display: none !important; }
 }
 body.darkroom-mode .hero-compare-card { box-shadow: 0 22px 48px rgba(0, 0, 0, 0.65); }
 .hero-compare-card img {
-  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none;
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: center center; pointer-events: none;
 }
 .hero-compare-card img.hc-before {
-  filter: saturate(0.80) hue-rotate(10deg) brightness(0.86);
   clip-path: inset(0 52% 0 0);
 }
 .hero-compare-card img.hc-after {
-  filter: saturate(1.48) contrast(1.10) brightness(1.08) hue-rotate(-14deg);
   clip-path: inset(0 0 0 48%);
 }
 .hc-split {
@@ -431,11 +430,33 @@ body.editor-active .ios-navbar { display: flex; }
   88% { transform: translateX(1.5px); }
 }
 body.native-shell .errbox {
-  position: fixed; top: calc(64px + env(safe-area-inset-top));
-  left: 14px; right: 14px; z-index: 120; margin: 0; border-radius: 16px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .42);
+  position: fixed;
+  top: calc(64px + env(safe-area-inset-top));
+  left: 50%; right: auto;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 28px));
+  z-index: 160; margin: 0;
+  padding: 10px 12px 10px 15px;
+  border-radius: 16px;
+  display: none;
+  align-items: center; justify-content: space-between; gap: 10px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .32);
 }
-body.native-shell .errbox.on { animation: errorShake 0.36s ease; }
+body.native-shell .errbox.on { display: flex; animation: errorShake 0.36s ease; }
+.errbox-text { flex: 1 1 auto; min-width: 0; line-height: 1.45; }
+.errbox-close {
+  flex: none; width: 28px; height: 28px; border-radius: 50%;
+  border: 0; background: rgba(255, 255, 255, 0.22); color: inherit;
+  font-size: 18px; line-height: 1; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.errbox-close:hover { background: rgba(255, 255, 255, 0.34); }
+@media (min-width: 1024px) and (min-aspect-ratio: 4/3) {
+  body.editor-active .errbox {
+    left: calc((100vw - 380px) / 2);
+    width: min(460px, calc(100vw - 420px));
+  }
+}
 
 body.native-shell:not(.editor-active) #workspace { display: none !important; }
 body.editor-active #workspace {
@@ -455,20 +476,47 @@ body.editor-active .canvas-zone {
 
 .hist-overlay {
   flex: 0 0 auto;
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  margin: 0 12px 4px; padding: 6px 12px;
-  border-radius: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 12px 6px; padding: 8px 14px;
+  border-radius: 18px;
   background: var(--ios-glass);
   border: 1px solid var(--ios-border);
   box-shadow: var(--ios-glass-rim);
   backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
 }
 .hist-overlay.hidden { display: none !important; }
-.hist-label { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: var(--ios-dim); }
+.hist-label { font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; color: var(--ios-text); }
 .hist-overlay canvas {
-  display: block; width: 152px; height: 38px;
-  border-radius: 8px; overflow: hidden;
-  background: rgba(8, 18, 22, 0.82);
+  display: block; width: min(240px, 66vw); height: 78px;
+  border-radius: 10px; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 18, 22, 0.92);
+}
+@media (min-width: 1024px) {
+  .hist-overlay canvas { width: 260px; height: 88px; }
+}
+
+/* F16 縮放重置膠囊 ＋ 內聯精確數值輸入框 */
+.zoom-reset-pill {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  z-index: 25; padding: 5px 13px; border-radius: 999px;
+  border: 1px solid var(--ios-border);
+  background: var(--ios-glass); color: var(--ios-text);
+  font-family: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer;
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--ios-glass-rim), 0 8px 20px rgba(0, 0, 0, 0.22);
+}
+.zoom-reset-pill.hidden { display: none !important; }
+body.editor-active #stage.zoomed { cursor: grab; }
+body.editor-active #stage.zoomed:active { cursor: grabbing; }
+.row > .val { cursor: text; border-radius: 6px; padding: 2px 4px; transition: background 0.15s ease; }
+.row > .val:hover { background: var(--ios-accent-soft); }
+.val-edit-input {
+  width: 54px; height: 24px; padding: 0 5px;
+  border-radius: 7px; border: 1.5px solid var(--ios-accent);
+  background: var(--ios-surface-2); color: var(--ios-text);
+  font-family: inherit; font-size: 12px; font-weight: 700; text-align: right;
+  outline: none;
 }
 @media (min-width: 640px) {
   .hist-overlay { justify-content: center; gap: 18px; }
@@ -746,12 +794,36 @@ body.editor-active #controls details.sel .sel-body { padding: 0; }
 .hsl-chip[aria-pressed="true"] { transform: scale(1.14); }
 .hsl-pane:not(.hidden) { animation: paneFadeIn 0.2s ease; }
 
-/* D04 Size Grid Select Pills */
+/* F05 路線 A：未偵測到人物膚色時整組人像控件明確變灰停用 */
+#selDetails.portrait-disabled .row,
+#selDetails.portrait-disabled .btnrow {
+  opacity: 0.45;
+  pointer-events: none;
+}
+#selDetails.portrait-disabled #skinNote {
+  opacity: 1;
+  color: var(--ios-text);
+  font-weight: 700;
+}
+
+/* D04 Size Grid Select Pills（F09：裁剪 6 比例 3×2 網格零截斷） */
 .chip-row {
   display: flex; flex-wrap: nowrap; overflow-x: auto; align-items: center;
   gap: 6px; margin: 6px 0 8px; scrollbar-width: none;
 }
 .chip-row::-webkit-scrollbar { display: none; }
+.chip-row.ratio-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: visible;
+  gap: 6px;
+}
+.chip-row.ratio-grid .ratio-chip {
+  width: 100%;
+  padding: 0 6px;
+  text-align: center;
+  white-space: nowrap;
+}
 .chip-label { font-size: 12px; font-weight: 700; color: var(--ios-dim); flex: none; }
 .mini-chip {
   flex: none; min-height: 36px; padding: 0 12px;
@@ -927,6 +999,56 @@ body.darkroom-mode .export-errbox { background: rgba(156, 36, 54, 0.28); color: 
 #exportDialog .dlresult img {
   width: auto; max-width: 100%; max-height: 200px;
   display: block; margin: 10px auto 0; border-radius: 12px;
+}
+
+/* 原生液態玻璃確認彈窗（居中） */
+body.native-shell dialog.ios-sheet.confirm-sheet {
+  margin: auto;
+  width: min(340px, calc(100vw - 32px));
+  border-radius: 26px;
+  padding: 20px 18px 16px;
+  box-shadow: 0 24px 60px rgba(8, 36, 42, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+body.native-shell.darkroom-mode dialog.ios-sheet.confirm-sheet {
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+body.native-shell dialog.ios-sheet.confirm-sheet .sheet-header {
+  margin-bottom: 8px;
+}
+body.native-shell dialog.ios-sheet.confirm-sheet .confirm-desc {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ios-dim);
+}
+body.native-shell dialog.ios-sheet.confirm-sheet .confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+body.native-shell dialog.ios-sheet.confirm-sheet .confirm-btn {
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--ios-border);
+  background: var(--ios-surface);
+  color: var(--ios-text);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.18s ease;
+}
+body.native-shell dialog.ios-sheet.confirm-sheet .confirm-btn:active {
+  transform: scale(0.97);
+}
+body.native-shell dialog.ios-sheet.confirm-sheet .confirm-btn.primary {
+  background: var(--ios-cta-bg);
+  color: var(--ios-cta-ink);
+  border-color: transparent;
+}
+body.native-shell dialog.ios-sheet.confirm-sheet .confirm-btn.primary.danger {
+  background: #d9414e;
+  color: #ffffff;
 }
 
 /* H04 Floating iOS Toast (enter smooth, exit faster) */

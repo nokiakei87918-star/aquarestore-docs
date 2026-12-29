@@ -333,7 +333,7 @@
         <div class="offstat" id="offlineStatus">✅ 離線就緒（內置完整 AI 引擎 · v1.0）</div>
       </header>
 
-      <div class="errbox" id="errBox"></div>
+      <div class="errbox" id="errBox" role="alert"><span class="errbox-text" id="errBoxText"></span><button class="errbox-close" id="errBoxClose" type="button" aria-label="關閉錯誤提示">×</button></div>
       <div class="ios-toast" id="iosToast" role="status" aria-live="polite"></div>
       <div class="home-ambient" aria-hidden="true">
         <span class="bubble-dot b1"></span><span class="bubble-dot b2"></span>
@@ -400,7 +400,7 @@
           <p class="hero-sub">內置 Shallow-UWnet 與 16-bit Sony RAW，船宿無訊號即開即修。</p>
           <div class="hero-compare-card" id="heroCompareCard" aria-label="拖動對比範例原圖與 AI 還原效果">
             <img class="hc-before" id="hcBefore" src="./sample-dive.jpg" alt="水下原圖" />
-            <img class="hc-after" id="hcAfter" src="./sample-dive.jpg" alt="AI 還原效果" />
+            <img class="hc-after" id="hcAfter" src="./sample-dive-restored.jpg" alt="AI 還原效果" />
             <div class="hc-split" id="hcSplit"><div class="hc-knob">◂▸</div></div>
             <span class="hc-tag l">原圖</span>
             <span class="hc-tag r">AI 還原</span>
@@ -441,9 +441,10 @@
       <div class="canvas-zone">
         <div class="hist-overlay hidden" id="histOverlay" aria-label="即時 RGB 直方圖">
           <span class="hist-label">RGB 直方圖</span>
-          <canvas id="histCanvas" width="152" height="40"></canvas>
+          <canvas id="histCanvas" width="240" height="84"></canvas>
         </div>
         <div class="canvas-stage-wrap" id="canvasStageWrap">
+          <button class="zoom-reset-pill hidden" id="zoomResetBtn" type="button" aria-label="重置相片縮放">100% · 重置</button>
           <div class="stage hidden sticky" id="stage">
             <canvas class="result" id="resultCanvas"></canvas>
             <div class="orig-clip" id="origClipWrap">
@@ -571,7 +572,7 @@
 
         <!-- 功能 4：非破壞性裁剪比例 / 水平拉直 / 旋轉 / 翻轉 -->
         <div id="proCropBlock">
-          <div class="chip-row" aria-label="裁剪比例">
+          <div class="chip-row ratio-grid" aria-label="裁剪比例">
             <button class="mini-chip ratio-chip active" type="button" data-ratio="orig">原比例</button>
             <button class="mini-chip ratio-chip" type="button" data-ratio="1:1">1:1</button>
             <button class="mini-chip ratio-chip" type="button" data-ratio="4:5">4:5 IG</button>
@@ -581,7 +582,7 @@
           </div>
           <div class="row">
             <label for="geoAngle">水平拉直</label>
-            <input type="range" id="geoAngle" min="-15" max="15" step="0.5" value="0" />
+            <input type="range" id="geoAngle" min="-45" max="45" step="0.5" value="0" />
             <span class="val" id="geoAngleVal">0.0°</span>
           </div>
           <div class="angle-ruler-ticks" aria-hidden="true">
@@ -726,6 +727,18 @@
         </div>
       </dialog>
 
+      <!-- 原生液態玻璃確認彈窗（F04 用 AI 重新還原確認） -->
+      <dialog class="ios-sheet confirm-sheet" id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
+        <div class="sheet-header">
+          <h1 id="confirmTitle">確認操作</h1>
+        </div>
+        <p class="confirm-desc" id="confirmDesc"></p>
+        <div class="confirm-actions">
+          <button class="confirm-btn" id="confirmCancelBtn" type="button">取消</button>
+          <button class="confirm-btn primary" id="confirmOkBtn" type="button">確定</button>
+        </div>
+      </dialog>
+
       <!-- 原生導出底部表單 (<dialog> Top-Layer) -->
       <dialog class="ios-sheet" id="exportDialog" closedby="any" aria-labelledby="exportDialogTitle">
         <div class="sheet-top-grabber"></div>
@@ -831,9 +844,14 @@
       statusEl.className = "status " + mode;
       statusText.textContent = text;
     }
+    var errAutoTimer = null;
     function showError(msg) {
-      errBox.textContent = msg;
+      var errTxt = $("errBoxText");
+      if (errTxt) errTxt.textContent = msg;
+      else errBox.textContent = msg;
       errBox.classList.add("on");
+      if (errAutoTimer) clearTimeout(errAutoTimer);
+      errAutoTimer = setTimeout(function () { clearError(); }, 5000);
       var expD = $("exportDialog"), expErr = $("exportErrBox");
       if (expD && expD.open && expErr) {
         expErr.textContent = msg;
@@ -841,10 +859,22 @@
       }
     }
     function clearError() {
+      if (errAutoTimer) { clearTimeout(errAutoTimer); errAutoTimer = null; }
       errBox.classList.remove("on");
-      errBox.textContent = "";
+      var errTxt = $("errBoxText");
+      if (errTxt) errTxt.textContent = "";
+      else errBox.textContent = "";
       var expErr = $("exportErrBox");
       if (expErr) { expErr.textContent = ""; expErr.classList.add("hidden"); }
+    }
+    var errBoxClose = $("errBoxClose");
+    if (errBoxClose) errBoxClose.addEventListener("click", clearError);
+
+    function formatFileSize(bytes) {
+      if (!bytes || bytes < 1048576) {
+        return Math.max(1, Math.round((bytes || 0) / 1024)) + " KB";
+      }
+      return (bytes / 1048576).toFixed(1) + " MB";
     }
 
     /* ============ 狀態 ============ */
@@ -881,6 +911,7 @@
     var photoSeq = 0;            // 每次上傳或 AI 重新還原 +1，令皮膚與 AI 快取失效
     var imageId = 0;             // 僅於新相載入或退出時 +1（與 photoSeq 分離，防跨相分享與錯配）
     var editRev = 0;             // 任何影響成品嘅編輯 +1（確保分享只對應當前調整版本）
+    var exportedEditRev = -1;    // F07：最近一次成功匯出時的 editRev（判斷是否有未匯出調整）
     var exportSeq = 0;           // 每次導出唯一 ID
     var importTokenSeq = 0;      // 匯入代次（保護範例 fetch 與選檔競態）
     var aiBusy = false;          // AI 推理進行中標記（未穩定前停用導出）
@@ -1004,7 +1035,12 @@
         el.value = (d[ids[i]] != null) ? d[ids[i]] : (pd[ids[i]] != null ? pd[ids[i]] : "0");
         syncValLabel(ids[i]);
       }
+      if (typeof syncSharpR === "function") syncSharpR();
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.updateAllSliderTracks === "function") {
+        window.__UW_EXT__.updateAllSliderTracks();
+      }
       wb = null;
+      lastSampleRGB = null;
       if (typeof updateWbUI === "function") updateWbUI();
       requestRender();
     }
@@ -1208,7 +1244,7 @@
     var IMPORT_REJECT = "支援 JPEG、HEIC、PNG 及 Sony ARW（RAW）格式，請選取受支援的相片檔案。";
     function handleFile(file) {
       if (!file || dlBusy) return;
-      importTokenSeq++;
+      var hasActivePhoto = !!(origImg || rawMode);
       var kind = isAllowedImport(file.name, file.type);
       if (!kind) {
         clearError();
@@ -1216,66 +1252,96 @@
         setStatus("error", "格式不支援");
         return;
       }
-      saveCurrentAdjust(); // v11.0 F-05: 換圖前先記低當前圖嘅調整
-      invalidateExportArtifact(); // P0-1: 換相立即撤銷上一張嘅分享縮圖、URI 與按鈕
-      dlCacheDrop(); // v10.9: 換相即丟舊緩存
-      // v11.0: 上一張嘅大畫布要立即釋放，否則新圖解碼時要同未回收記憶體爭（見 releaseHeavyBuffers）
-      releaseHeavyBuffers();
-      aiBusy = false;
-      // Ray-2 P2：載入期間收起控件，避免「上一張的狀態 + 已清零的 origFull」→ 一按導出得全黑圖
-      try {
-        controls.classList.add("hidden"); actions.classList.add("hidden");
-        syncExportReadyState();
-      } catch (eHP) {}
-      var name = file.name || "";
-      currentKey = name + "|" + (file.size | 0) + "|" + (file.lastModified | 0); // v11.0 F-05: 按圖隔離
-      file.__seq = ++loadSeq; // v11.0 P2-8
-      sourceExif = null;   // v11.0 F-04: 每個新檔重新取 EXIF
+      if (kind !== "arw" && file.type && file.type.indexOf("image/") !== 0 && file.type !== "application/octet-stream") {
+        clearError();
+        showError("此檔案並非相片，請選取 JPEG、HEIC、PNG 或 Sony ARW。");
+        setStatus("error", "格式不支援");
+        return;
+      }
+
+      function proceedWithValidFile() {
+        importTokenSeq++;
+        invalidateExportArtifact(); // P0-1: 換相立即撤銷上一張嘅分享縮圖、URI 與按鈕
+        dlCacheDrop(); // v10.9: 換相即丟舊緩存
+        // v11.0: 上一張嘅大畫布要立即釋放，否則新圖解碼時要同未回收記憶體爭（見 releaseHeavyBuffers）
+        releaseHeavyBuffers();
+        aiBusy = false;
+        // Ray-2 P2：載入期間收起控件，避免「上一張的狀態 + 已清零的 origFull」→ 一按導出得全黑圖
+        try {
+          controls.classList.add("hidden"); actions.classList.add("hidden");
+          syncExportReadyState();
+        } catch (eHP) {}
+        var name = file.name || "";
+        currentKey = name + "|" + (file.size | 0) + "|" + (file.lastModified | 0);
+        file.__seq = ++loadSeq; // v11.0 P2-8
+        sourceExif = null;   // v11.0 F-04: 每個新檔重新取 EXIF
+        if (kind === "jpeg") {
+          var exifKey = currentKey; // v11.0 P2-2: 只接受同一檔案的 EXIF（防 A 的 EXIF 寫入 B）
+          try {
+            file.slice(0, 65536).arrayBuffer().then(function (b) {
+              if (currentKey === exifKey) sourceExif = exifParseBytes(new Uint8Array(b));
+            }).catch(function () {});
+          } catch (e) {}
+        }
+        currentFileBase = (name.replace(/\.[^.]*$/, "").replace(/[\\/:*?"<>|]/g, "_").trim()) || "photo";
+        if (kind === "arw") { decodeRAW(file); return; }
+        loadJpeg(file);
+      }
+
+      // 對於 JPEG，先喺釋放舊圖緩衝之前驗證標頭 (FF D8) 與尾段結束標記 (FF D9)，
+      // 確保上傳改副檔名嘅假圖或截斷檔時，唔會破壞現有編輯中嘅相片與設定。
       if (kind === "jpeg") {
-        var exifKey = currentKey; // v11.0 P2-2: 只接受同一檔案的 EXIF（防 A 的 EXIF 寫入 B）
-        try {
-          // 只需 APP1，讀前 64KB 就夠（避免導入瞬間多一次 10–60MB 峰值）
-          file.slice(0, 65536).arrayBuffer().then(function (b) {
-            if (currentKey === exifKey) sourceExif = exifParseBytes(new Uint8Array(b));
-          }).catch(function () {});
-        } catch (e) {}
-      }
-      // v10.6: 記低原檔名做下載檔名（去副檔名＋清洗唔合法字元）
-      currentFileBase = (name.replace(/\.[^.]*$/, "").replace(/[\\/:*?"<>|]/g, "_").trim()) || "photo";
-      if (kind === "arw") { decodeRAW(file); return; }   // 相機 RAW（只限 ARW）
-      if (file.type && file.type.indexOf("image/") !== 0 && file.type !== "application/octet-stream") {
-        failImport("此檔案並非相片，請選取 JPEG、HEIC、PNG 或 Sony ARW。");
+        var checkSeq = ++importTokenSeq;
+        Promise.all([
+          file.slice(0, 4).arrayBuffer(),
+          file.slice(Math.max(0, file.size - 8192)).arrayBuffer()
+        ]).then(function (parts) {
+          if (checkSeq !== importTokenSeq) return;
+          var head = new Uint8Array(parts[0]);
+          if (head.length < 2 || head[0] !== 0xFF || head[1] !== 0xD8) {
+            clearError();
+            var badMsg = "此檔案並非有效的 JPEG 相片（標頭不符），請選取真實相片檔案。";
+            if (hasActivePhoto) { showError(badMsg); setStatus("error", "格式不支援"); }
+            else { failImport(badMsg); }
+            return;
+          }
+          var tail = new Uint8Array(parts[1]), found = false;
+          for (var k = 0; k + 1 < tail.length; k++) {
+            if (tail[k] === 0xFF && tail[k + 1] === 0xD9) { found = true; break; }
+          }
+          if (!found) {
+            var truncMsg = "呢個 JPEG 唔完整（尾段搵唔到結束標記 FF D9），通常係下載中斷或者傳輸被截斷。請重新下載原檔，或者轉存一次再上載。";
+            if (hasActivePhoto) { clearError(); showError(truncMsg); setStatus("error", "檔案不完整"); }
+            else { failImport(truncMsg); }
+            return;
+          }
+          proceedWithValidFile();
+        }).catch(function () {
+          if (checkSeq === importTokenSeq) proceedWithValidFile();
+        });
         return;
       }
-      // HEIC / HEIF / PNG 直接交由系統原生 WebKit 影像解碼，跳過 JPEG 專屬 EOI 檢查
-      if (kind !== "jpeg") {
-        if (file.__seq === loadSeq) loadJpeg(file);
+
+      // 對於 PNG，亦先驗簽名（89 50 4E 47）防改名假檔破壞現圖
+      if (/\.png$/i.test(file.name || "")) {
+        var pngSeq = ++importTokenSeq;
+        file.slice(0, 8).arrayBuffer().then(function (buf) {
+          if (pngSeq !== importTokenSeq) return;
+          var h = new Uint8Array(buf);
+          if (h.length < 4 || h[0] !== 0x89 || h[1] !== 0x50 || h[2] !== 0x4E || h[3] !== 0x47) {
+            var badPng = "此檔案並非有效的 PNG 相片，請選取真實相片檔案。";
+            if (hasActivePhoto) { clearError(); showError(badPng); setStatus("error", "格式不支援"); }
+            else { failImport(badPng); }
+            return;
+          }
+          proceedWithValidFile();
+        }).catch(function () {
+          if (pngSeq === importTokenSeq) proceedWithValidFile();
+        });
         return;
       }
-      // v11.1 P2-3（Ray-2 訂正）：JPEG 完整性檢查——缺少 EOI（FF D9）即代表檔案被截斷。
-      // 實測 30%/50% 截斷會令預覽全黑、70%+ 截斷會「預覽正常但導出近乎全黑（mean 8.3 vs 預覽 124）」，
-      // 兩者 onload 都成功、畫面都顯示，用戶唔會知道出咗事。
-      (function () {
-        var seq = file.__seq;
-        var go = function () { if (file.__seq === loadSeq) loadJpeg(file); };
-        try {
-          // 語義（Vic-2 B2/E/1KB/1.5KB 矩陣實測定稿）：尾段 **8KB 內任何位置存在** FF D9 即放行。
-          // 為甚麼是 8KB：64B 會誤拒 200B trailer、1KB 會誤拒 1,024B trailer（差 2B）、
-          // 4KB 會誤拒 8KB 級；而讀 8KB 與讀 64B 成本相同（一次小讀），一次過消滅整類誤拒。
-          //   ✗ 只比對尾 2 bytes → 會誤拒「EOI 後有 padding」的正常相片（尾 00 00）
-          //   ✗ 要求最後一次出現在末尾 → 會誤拒 trailer 含 FF D9 的正常相片
-          // 技術依據：JPEG 熵編碼段內 FF 必須 byte-stuff 成 FF 00，故 FF D9 不可能合法出現在 scan → 假接受機率≈0。
-          file.slice(Math.max(0, file.size - 8192)).arrayBuffer().then(function (bb) {
-            if (seq !== file.__seq || file.__seq !== loadSeq) return;
-            var u = new Uint8Array(bb), found = false, k;
-            for (k = 0; k + 1 < u.length; k++) {
-              if (u[k] === 0xFF && u[k + 1] === 0xD9) { found = true; break; }
-            }
-            if (found) { go(); return; }
-            failImport("呢個 JPEG 唔完整（尾段搵唔到結束標記 FF D9），通常係下載中斷或者傳輸被截斷。請重新下載原檔，或者轉存一次再上載。");
-          }).catch(go);   // 讀唔到就唔好誤殺，照常載入
-        } catch (e) { go(); }
-      })();
+
+      proceedWithValidFile();
       return;
     }
 
@@ -1397,19 +1463,76 @@
     }
 
     /* ============ AI 推理 ============ */
-    /* v10.3: AI 重新還原 — 永遠以「原圖」做輸入由頭跑一次（冪等，唔疊加）。
-       v7 舊版會攞已還原嘅 resultCanvas 覆寫 origPv/origFull 再跑 AI，
-       撳幾次疊幾次，而且連對比拉桿嘅「原圖」都俾佢洗埋。已改晒。 */
+    /* F04：用 AI 重新還原 — 永遠由原圖重新運算（冪等不疊加），並清除所有手動調整；
+       如有任何手動調整，先彈原生確認視窗「將清除全部手動調整」再執行。 */
+    var reoptPending = false;
+    function hasManualAdjustments() {
+      var lb = $("legacyBright");
+      if (lb && lb.checked) return true;
+      if (wb != null) return true;
+      if (!skinOn && !skinAutoOff) return true;
+      if (skinMaskView) return true;
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.hasProAdjustments === "function" && window.__UW_EXT__.hasProAdjustments()) {
+        return true;
+      }
+      var defaults = { aiStrength: 100, temp: 0, tint: 0, bright: 0, whiten: 0, skinStrength: 70, smoothSkin: 0 };
+      var pd = proDefaults();
+      var ids = sliderIds();
+      for (var i = 0; i < ids.length; i++) {
+        var id = ids[i];
+        var el = $(id);
+        if (!el) continue;
+        var defVal = (defaults[id] != null) ? defaults[id] : (pd[id] != null ? pd[id] : 0);
+        if (Math.abs(parseFloat(el.value) - parseFloat(defVal)) > 1e-4) return true;
+      }
+      return false;
+    }
+
+    function executeAiReoptimize() {
+      var lb = $("legacyBright");
+      if (lb) lb.checked = false;
+      preLegacyBright = null;
+      wb = null; lastSampleRGB = null; updateWbUI(); setSampling(false);
+      skinOn = true; skinAutoOff = false; skinMaskView = false;
+      skinCache = null; skinCacheKey = "";
+      if (skinMaskBtn) {
+        skinMaskBtn.textContent = "顯示皮膚範圍";
+        skinMaskBtn.classList.remove("active");
+      }
+      updateSkinUI();
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.resetProAdjustments === "function") {
+        window.__UW_EXT__.resetProAdjustments();
+      }
+      resetAdjustDefaults();
+      // 只清 AI 快取；原圖數據（imgSrc / rawFullCanvas / origPv / origFull）一律唔郁。
+      aiPv = null; aiFull = null; aiRawOut = null; aiPvEv = null; aiPvSeg = null;
+      photoSeq++;
+      editRev++;
+      invalidateExportArtifact();
+      dlCacheDrop();
+      reoptPending = true;
+      setStatus("busy", "AI 重新還原緊（由原圖）…");
+      if (typeof window.__UW_TOAST__ === "function") window.__UW_TOAST__("正在由原圖重新還原…");
+      runAI();
+    }
+
     function aiReoptimize() {
       if (!session) { showError("AI 模型未載入，唔可以重新還原。"); return; }
       if (!origImg && !rawMode) { showError("未有相片。"); return; }
-      // 只清 AI 快取；原圖數據（imgSrc / rawFullCanvas / origPv / origFull）一律唔郁。
-      // doRunAI 本身就係攞 imgSrc（JPG 原圖）／rawFullCanvas（RAW 解碼原圖）做輸入，
-      // 所以撳幾多次，輸入都係同一張原圖，結果同第一次一樣。
-      aiPv = null; aiFull = null; aiRawOut = null; aiPvEv = null; aiPvSeg = null; skinCache = null; skinCacheKey = "";
-      photoSeq++;
-      setStatus("busy", "AI 重新還原緊（由原圖）…");
-      runAI();
+      if (aiBusy) return;
+      if (hasManualAdjustments() && typeof window.__UW_CONFIRM__ === "function") {
+        window.__UW_CONFIRM__({
+          title: "將清除全部手動調整",
+          message: "「用 AI 重新還原」會清除所有基礎、色彩、人像、細節、構圖、白平衡及點消修補設定，並由原圖重新進行 AI 還原。確定繼續？",
+          okText: "確定重新還原",
+          cancelText: "取消",
+          danger: true
+        }).then(function (ok) {
+          if (ok) executeAiReoptimize();
+        });
+        return;
+      }
+      executeAiReoptimize();
     }
     /* v7: AI 自動微調 — 分析相片統計，自動設定一組參數 */
     function aiAutoTune() {
@@ -1435,7 +1558,9 @@
       if (window.__UW_EXT__ && typeof window.__UW_EXT__.pushSnapshot === "function") {
         window.__UW_EXT__.pushSnapshot();
       }
-      setStatus("ok", "AI 自動微調完成（色溫 "+tempV+"、亮度 "+brightV+"）");
+      var autoMsg = "AI 自動微調完成（色溫 " + tempV + "、亮度 " + brightV + "）";
+      setStatus("ok", autoMsg);
+      if (typeof window.__UW_TOAST__ === "function") window.__UW_TOAST__(autoMsg);
     }
     function setSlider(id, v) {
       var el = $(id), val = $(id+"Val");
@@ -1619,9 +1744,17 @@
             aiPvEv = getParams().exposure; // v10.7: 記低呢層顏色按邊個 RAW 曝光值嘅亮度建立
             ensurePerson(true); // v10.5: 用還原圖重計人物概率（靚過原圖版）
             aiBusy = false;
-            setStatus("ready", "AI 還原完成");
+            var wasReopt = reoptPending;
+            reoptPending = false;
+            setStatus("ready", wasReopt ? "AI 重新還原完成" : "AI 還原完成");
             requestRender();
             syncExportReadyState();
+            if (wasReopt) {
+              if (window.__UW_EXT__ && typeof window.__UW_EXT__.pushSnapshot === "function") {
+                window.__UW_EXT__.pushSnapshot();
+              }
+              if (typeof window.__UW_TOAST__ === "function") window.__UW_TOAST__("已完成 AI 重新還原");
+            }
           } catch (e2) {
             aiBusy = false;
             setStatus("error", "AI 輸出處理失敗");
@@ -2422,6 +2555,12 @@
         window.__UW_EXT__.handleStageTap(e);
         return;
       }
+      // F16：相片放大中，點按分隔線把手（±24px）仍拖動對比，其餘位置交由平移手勢處理
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.isZoomed === "function" && window.__UW_EXT__.isZoomed()) {
+        var dr = divider.getBoundingClientRect();
+        var dcx = dr.left + dr.width / 2;
+        if (Math.abs(e.clientX - dcx) > 24) return;
+      }
       dragging = true;
       try { stage.setPointerCapture(e.pointerId); } catch (err) {}
       comparePos = stagePos(e);
@@ -2494,8 +2633,19 @@
     }
     wbBtn.addEventListener("click", function () { setSampling(!sampling); });
     wbClearBtn.addEventListener("click", function () {
-      wb = null; lastSampleRGB = null; updateWbUI(); requestRender();
+      wb = null; lastSampleRGB = null; updateWbUI(); editRev++; requestRender();
     });
+    // F08：支援按 Escape 取消白平衡取樣模式
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && sampling) {
+        e.preventDefault();
+        setSampling(false);
+        if (typeof window.__UW_TOAST__ === "function") window.__UW_TOAST__("已取消白平衡取樣");
+      }
+    });
+    window.__UW_CANCEL_WB_SAMPLING__ = function () {
+      if (sampling) setSampling(false);
+    };
 
     /* ============ 滑桿 ============ */
     function bindSlider(el, valEl, suffix) {
@@ -2512,15 +2662,34 @@
     bindSlider(sliders.bright, $("brightVal"), "");
     bindSlider(sliders.whiten, $("whitenVal"), "%");
 
-    /* ============ v4: 皮膚選區 UI ============ */
+    /* ============ v4: 皮膚選區 UI（F05 路線 A：未偵測到膚色時成組控制項真停用） ============ */
     var skinBtn = $("skinBtn"), skinNote = $("skinNote");
-    /* P1-2／P1-3(b)（Stage 1 步驟 1）：顯示用，只讀 lastSkinPct，唔郁任何皮膚邏輯。
-       有皮膚：顯示「皮膚覆蓋率 X.X%」；覆蓋率 ＜1% 或自動停用：加「皮膚範圍細，呢條桿效果有限」。 */
     function updateSkinUI() {
-      skinBtn.textContent = "皮膚選區：" + (skinOn && !skinAutoOff ? "開" : "關");
-      skinBtn.classList.toggle("active", skinOn && !skinAutoOff);
-      if (skinAutoOff) {
-        skinNote.textContent = "未偵測到足夠皮膚（少於 0.1%），皮膚選區已自動停用。";
+      var selDetails = $("selDetails");
+      var sMaskBtn = $("skinMaskBtn");
+      var sStr = $("skinStrength"), sWhiten = $("whiten"), sSmooth = $("smoothSkin");
+      var unavailable = !!skinAutoOff;
+      if (unavailable) {
+        skinMaskView = false;
+      }
+      if (selDetails) selDetails.classList.toggle("portrait-disabled", unavailable);
+      if (skinBtn) {
+        skinBtn.disabled = unavailable;
+        skinBtn.textContent = unavailable ? "皮膚選區：不可用" : ("皮膚選區：" + (skinOn ? "開" : "關"));
+        skinBtn.classList.toggle("active", !unavailable && skinOn);
+      }
+      if (sMaskBtn) {
+        sMaskBtn.disabled = unavailable;
+        if (unavailable) {
+          sMaskBtn.textContent = "顯示皮膚範圍";
+          sMaskBtn.classList.remove("active");
+        }
+      }
+      [sStr, sWhiten, sSmooth].forEach(function (inp) {
+        if (inp) inp.disabled = unavailable;
+      });
+      if (unavailable) {
+        skinNote.textContent = "未偵測到人物膚色，人像調整暫不可用。";
       } else if (skinOn && lastSkinPct > 0) {
         var t = "AI 人物分割（PP-HumanSeg）與膚色分析：僅修正人物皮膚偏色，背景維持不變。皮膚覆蓋率 " + lastSkinPct.toFixed(1) + "%。";
         if (lastSkinPct < 1) t += "皮膚範圍較細，此滑桿效果有限。";
@@ -2530,13 +2699,15 @@
       }
     }
     skinBtn.addEventListener("click", function () {
-      if (skinAutoOff) { skinAutoOff = false; skinCache = null; }
+      if (skinAutoOff) return;
       skinOn = !skinOn;
+      editRev++;
       updateSkinUI();
       requestRender();
     });
     var skinMaskBtn = $("skinMaskBtn");
     skinMaskBtn.addEventListener("click", function () {
+      if (skinAutoOff) return;
       skinMaskView = !skinMaskView;
       skinMaskBtn.textContent = skinMaskView ? "隱藏皮膚範圍" : "顯示皮膚範圍";
       skinMaskBtn.classList.toggle("active", skinMaskView);
@@ -2551,31 +2722,58 @@
 
     /* ============ 按鈕 ============ */
     $("resetBtn").addEventListener("click", function () {
+      var lb = $("legacyBright");
+      if (lb) lb.checked = false;
+      preLegacyBright = null;
       sliders.ai.value = 100; sliders.temp.value = 0; sliders.tint.value = 0;
-      sliders.bright.value = defaultBright(); sliders.whiten.value = 0;
+      sliders.bright.value = 0; sliders.whiten.value = 0;
       $("smoothSkin").value = 0;
       resetProSliders(); // v5: 重設專業面板
-      wb = null; lastSampleRGB = null; updateWbUI();
+      wb = null; lastSampleRGB = null; updateWbUI(); setSampling(false);
       // v4: 重置選擇性調整
-      skinOn = true; skinAutoOff = false; skinCache = null; updateSkinUI();
+      skinOn = true; skinAutoOff = false; skinMaskView = false; skinCache = null;
+      if (skinMaskBtn) {
+        skinMaskBtn.textContent = "顯示皮膚範圍";
+        skinMaskBtn.classList.remove("active");
+      }
+      updateSkinUI();
       $("skinStrength").value = 70;
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.resetProAdjustments === "function") {
+        window.__UW_EXT__.resetProAdjustments();
+      }
       var ev = new Event("input");
       [sliders.ai, sliders.temp, sliders.tint, sliders.bright, sliders.whiten,
        $("skinStrength"), $("smoothSkin")]
         .forEach(function (s) { s.dispatchEvent(ev); });
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.updateAllSliderTracks === "function") {
+        window.__UW_EXT__.updateAllSliderTracks();
+      }
       requestRender();
+      if (window.__UW_EXT__ && typeof window.__UW_EXT__.pushSnapshot === "function") {
+        window.__UW_EXT__.pushSnapshot();
+      }
+      if (typeof window.__UW_TOAST__ === "function") window.__UW_TOAST__("已重置全部調整");
     });
     $("newPhotoBtn").addEventListener("click", function () { fileInput.click(); });
-    /* v11.0 F-02: 「舊預設」開關（兼容 v10.12 的亮度 +25 行為） */
+    /* F13：「舊預設」開關 — 勾選前記住原亮度，取消時準確還原 */
+    var preLegacyBright = null;
     var legacyBrightEl = $("legacyBright");
     if (legacyBrightEl) legacyBrightEl.addEventListener("change", function () {
-      setSlider("bright", this.checked ? 25 : 0);
+      if (this.checked) {
+        preLegacyBright = sliders.bright ? sliders.bright.value : "0";
+        setSlider("bright", 25);
+      } else {
+        var restoreV = (preLegacyBright != null) ? preLegacyBright : "0";
+        preLegacyBright = null;
+        setSlider("bright", restoreV);
+      }
+      editRev++;
       requestRender();
     });
     /* v11.0 F-05: 任何滑桿變動都記入當前圖狀態（捕獲階段，專業面板動態生成嘅都包到） */
     document.addEventListener("input", function (ev) {
       var t = ev.target;
-      if (t && t.type === "range" && t.id) saveCurrentAdjust();
+      if (t && t.type === "range" && t.id) { editRev++; saveCurrentAdjust(); }
       if (t && t.id === "p_sharp") syncSharpR(); /* P1-3(a)：拖銳利度即刻同步半徑桿 disabled 狀態 */
     }, true);
     /* ===== v10.9 導出重寫：分級＋分條渲染＋緩存預備 =====
@@ -2684,21 +2882,23 @@
       var th = Math.max(1, Math.round(fullH * sc));
       return { tw: tw, th: th, scaled: (tw !== fullW || th !== fullH) };
     }
-    // v10.12：導出選項顯示呢張相實際會出嘅尺寸＋呢部機嘅上限，唔好令用戶撳錯
+    // F14：導出選項清楚寫明兩檔輸出尺寸（px）＋ JPEG 品質（95%／100%）＋預估檔案大小
     function updateDlTierNotes() {
       var m = $("dlMobileNote"), x = $("dlMaxNote");
       if (!m || !x) return;
       var capTag = DL_MAX_UNCAPPED ? "" : (" · 上限 " + DEV_TIER.exportMP + "MP");
       if (!fullW) {
-        m.textContent = "最長邊 2400px · JPEG 95%";
+        m.textContent = "最長邊 2400 px · JPEG 95% · 預估視相片而定";
         x.textContent = "完整解像度 · JPEG 100%" + capTag;
         return;
       }
       var dm = dlTierDims("mobile"), dx = dlTierDims("max");
       var gdm = (window.__UW_EXT__ && window.__UW_EXT__.getGeoDims) ? window.__UW_EXT__.getGeoDims(dm.tw, dm.th) : dm;
       var gdx = (window.__UW_EXT__ && window.__UW_EXT__.getGeoDims) ? window.__UW_EXT__.getGeoDims(dx.tw, dx.th) : dx;
-      m.textContent = gdm.tw + " × " + gdm.th + " · JPEG 95%";
-      x.textContent = gdx.tw + " × " + gdx.th + " · JPEG 100%" + capTag;
+      var estMob = formatFileSize(Math.max(4096, Math.round(gdm.tw * gdm.th * 0.42)));
+      var estMax = formatFileSize(Math.max(8192, Math.round(gdx.tw * gdx.th * 1.08)));
+      m.textContent = gdm.tw + " × " + gdm.th + " px · JPEG 95% · 約 " + estMob;
+      x.textContent = gdx.tw + " × " + gdx.th + " px · JPEG 100% · 約 " + estMax + capTag;
     }
     /* ---------- 分條小工具 ---------- */
     // 由來源畫布抽目標尺寸 [ey0,ey1) 行做細畫布（比例映射，blend/合併共用）
@@ -3388,15 +3588,16 @@
         if (myImageId !== imageId || myEditRev !== editRev) return;
 
         var fname = currentFileBase + "_restored.jpg";
-        var sizeMB = (blob.size / 1048576).toFixed(1);
+        var sizeStr = formatFileSize(blob.size);
         var modeTag = geoApplied
           ? "已套用裁剪／旋轉"
           : (scaled ? (tier === "max" ? "上限縮放" : "手機高清") : "完整解像度");
-        var metaNote = tw + " × " + th + " · " + modeTag + " · " + qNote + " · " + sizeMB + " MB";
+        var metaNote = tw + " × " + th + " · " + modeTag + " · " + qNote + " · " + sizeStr;
         if (dlUrl) URL.revokeObjectURL(dlUrl);
         dlUrl = URL.createObjectURL(blob);
         dlImg.src = dlUrl;
         dlImg.classList.remove("hidden");
+        exportedEditRev = editRev;
         dlBox.classList.remove("hidden");
 
         var shareRow = $("nativeShareRow");
@@ -3931,18 +4132,37 @@
         var br = el("div", "btnrow");
         var rb = el("button", "btn", "重設" + g.reset);
         rb.type = "button";
-        (function (rows) {
+        (function (rows, resetKind) {
           rb.addEventListener("click", function () {
+            if (resetKind === "基本") {
+              var lb = $("legacyBright");
+              if (lb) lb.checked = false;
+              preLegacyBright = null;
+              ["temp", "tint", "bright"].forEach(function (bid) {
+                var be = $(bid);
+                if (be) { be.value = "0"; be.dispatchEvent(new Event("input", { bubbles: true })); }
+              });
+            }
+            if (resetKind === "細節" && window.__UW_EXT__ && typeof window.__UW_EXT__.resetDehaze === "function") {
+              window.__UW_EXT__.resetDehaze();
+            }
             rows.forEach(function (r) {
               var e = $(r.id);
               if (e) { e.value = r.def; e.dispatchEvent(new Event("input", { bubbles: true })); }
             });
+            if (resetKind === "細節") syncSharpR();
+            if (window.__UW_EXT__ && typeof window.__UW_EXT__.updateAllSliderTracks === "function") {
+              window.__UW_EXT__.updateAllSliderTracks();
+            }
             requestRender();
             if (window.__UW_EXT__ && typeof window.__UW_EXT__.pushSnapshot === "function") {
               window.__UW_EXT__.pushSnapshot();
             }
+            if (typeof window.__UW_TOAST__ === "function") {
+              window.__UW_TOAST__("已重設" + resetKind + "調整");
+            }
           });
-        })(g.rows);
+        })(g.rows, g.reset);
         br.appendChild(rb); body.appendChild(br);
         host.appendChild(det);
       });
@@ -4377,34 +4597,46 @@
     }
     // 上傳圖 ready 後嘅共通流程（JPEG；RAW 唔經呢度，佢自己 develop）
     function afterImageReady(kind) {
+      perImageState.clear(); // F03: 換相＝新工作階段，嚴禁恢復舊相調整
+      var lb = $("legacyBright");
+      if (lb) lb.checked = false;
+      preLegacyBright = null;
+      reoptPending = false;
       aiFull = null; aiPv = null; aiRawOut = null; aiPvEv = null; aiPvSeg = null;
-      wb = null; updateWbUI();
+      wb = null; lastSampleRGB = null; updateWbUI();
       imageId++;
       photoSeq++;
       editRev++;
+      exportedEditRev = -1;
       aiBusy = false;
       invalidateExportArtifact();
       personProb = null; personSeq = -1; personFromAi = false; // v10.5: 新相要重計人物
       ensurePerson(false);
       skinCache = null; skinCacheKey = "";
       lastSkinPct = 0; /* P1-2：新相未計皮膚之前，唔好顯示上一張嘅覆蓋率 */
-      skinOn = true; skinAutoOff = false; updateSkinUI();
+      skinOn = true; skinAutoOff = false; skinMaskView = false;
+      if (skinMaskBtn) {
+        skinMaskBtn.textContent = "顯示皮膚範圍";
+        skinMaskBtn.classList.remove("active");
+      }
+      updateSkinUI();
       $("skinStrength").value = 70; $("skinStrengthVal").textContent = "70%";
       $("smoothSkin").value = 0; $("smoothSkinVal").textContent = "0%";
       setSampling(false);
+      comparePos = 0.5;
       if (window.__UW_EXT__ && typeof window.__UW_EXT__.resetForNewPhoto === "function") {
         window.__UW_EXT__.resetForNewPhoto();
+      }
+      if (typeof window.__UW_RESET_TAB__ === "function") {
+        window.__UW_RESET_TAB__();
       }
       dropzone.classList.add("hidden");
       stage.classList.remove("hidden");
       controls.classList.remove("hidden");
       actions.classList.remove("hidden");
+      resetAdjustDefaults();
       updateCompare();
       updateDlTierNotes();
-      requestRender();
-      // v11.0 F-05: 呢張圖之前調過就恢復，否則回預設（唔再殘留上一張嘅滑桿）
-      var _st = perImageState.get(currentKey);
-      if (_st) applyAdjust(_st); else resetAdjustDefaults();
       if (window.__UW_EXT__ && typeof window.__UW_EXT__.initBaselineSnapshot === "function") {
         window.__UW_EXT__.initBaselineSnapshot();
       }
@@ -4422,6 +4654,10 @@
     window.__UW_BEGIN_IMPORT_TOKEN__ = function () { return ++importTokenSeq; };
     window.__UW_IS_IMPORT_TOKEN_VALID__ = function (t) { return t === importTokenSeq; };
     window.__UW_INVALIDATE_EXPORT__ = function () { editRev++; if (!dlBusy) invalidateExportArtifact(); };
+    window.__UW_HAS_UNSAVED__ = function () {
+      if (!origImg && !rawMode) return false;
+      return hasManualAdjustments() && exportedEditRev !== editRev;
+    };
     window.__UW_SKIN_HOOK__ = {
       get: function () { return !!skinOn; },
       set: function (v) {
