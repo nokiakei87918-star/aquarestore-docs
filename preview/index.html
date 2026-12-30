@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no" />
@@ -323,7 +324,7 @@
     </style>
     <link rel="stylesheet" href="./native-ui.css" />
   </head>
-  <body>
+  <body class="darkroom-mode">
     <div class="wrap">
       <header class="top">
         <h1>水下調色 AquaRestore
@@ -338,6 +339,7 @@
       <div class="home-ambient" aria-hidden="true">
         <span class="bubble-dot b1"></span><span class="bubble-dot b2"></span>
         <span class="bubble-dot b3"></span><span class="bubble-dot b4"></span>
+        <span class="bubble-dot b5"></span><span class="bubble-dot b6"></span>
       </div>
 
       <!-- 原生首頁頂部狀態列（未選相時顯示） -->
@@ -347,9 +349,9 @@
           <span id="homeEnginePillText">AI 模型載入中…</span>
         </div>
         <div class="home-topbar-right">
-          <button class="theme-pill-btn" id="homeThemeBtn" type="button" aria-label="切換日光白或暗房模式">
+          <button class="theme-pill-btn" id="homeThemeBtn" type="button" aria-label="切換日光白模式">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-            <span id="homeThemeText">暗房</span>
+            <span id="homeThemeText">日光</span>
           </button>
           <button class="ios-icon-btn" id="homeInfoBtn" type="button" aria-label="私隱與使用說明">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -720,7 +722,7 @@
         <div class="action-sheet-list">
           <button class="action-sheet-item" id="moreThemeBtn" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-            <span id="moreThemeText">切換暗房模式</span>
+            <span id="moreThemeText">切換日光白模式</span>
           </button>
           <button class="action-sheet-item" id="moreSwapBtn" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2.5"></rect><circle cx="8.5" cy="10" r="1.5"></circle><path d="M21 16l-5-4.5L11 16l-3-2.5L3 18"></path></svg>
@@ -2040,12 +2042,13 @@
         var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
         var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
         var yn = y / 255;
-        var y2 = y + (1 - yn) * yn * 0.55 * 255;
+        var y2 = y + (1 - yn) * yn * 0.42 * 255;
         var cb2 = cb, cr2 = cr;
-        if (cb < 110) { cb2 = cb + (110 - cb) * 0.12; }
-        if (cr > 150) { cr2 = cr + (150 - cr) * 0.12; }
-        cr2 += 2.0;
-        cb2 -= 1.5;
+        if (cb > 118) { cb2 = cb - (cb - 118) * 0.35; }
+        else if (cb < 108) { cb2 = cb + (108 - cb) * 0.12; }
+        if (cr > 152) { cr2 = cr - (cr - 152) * 0.14; }
+        cr2 += 3.2;
+        cb2 -= 2.0;
         var r2 = y2 + 1.402 * (cr2 - 128);
         var g2 = y2 - 0.344136 * (cb2 - 128) - 0.714136 * (cr2 - 128);
         var b2 = y2 + 1.772 * (cb2 - 128);
@@ -2391,7 +2394,7 @@
         }
       }
     }
-    // 皮膚區 R 通道乘 skinK（只郁 R，唔郁 G/B）；strength 0..1
+    // 皮膚區白平衡修正（拉高 R 並輕柔抑制過量水下藍青 B，令膚色呈現自然健康 R > G > B）；strength 0..1
     function applySkin(imgData, skin, strength, yOff, fullH) {
       if (!skin || strength <= 0) return imgData;
       var d = imgData.data, w = imgData.width, h = imgData.height;
@@ -2399,7 +2402,7 @@
       var mask = skin.mask, mw = skin.mw, mh = skin.mh;
       var kk = 1 + (skin.k - 1) * strength;
       if (Math.abs(kk - 1) < 0.0005) return imgData;
-      var x, y, mx, my, m, i, f;
+      var x, y, mx, my, m, i, f, g, b, targetB, bBlend;
       for (y = 0; y < h; y++) {
         my = Math.min(mh - 1, Math.round((yo + y) * mh / fh));
         for (x = 0; x < w; x++) {
@@ -2408,7 +2411,13 @@
           if (m <= 0) continue;
           i = (y * w + x) * 4;
           f = 1 + (kk - 1) * m;
+          g = d[i + 1]; b = d[i + 2];
           d[i] = d[i] * f;
+          if (kk > 1.02 && g > 12 && b > g * 0.88) {
+            targetB = g * 0.86;
+            bBlend = Math.min(0.65, (kk - 1) * 1.4) * m;
+            d[i + 2] = b + (targetB - b) * bBlend;
+          }
         }
       }
       return imgData;

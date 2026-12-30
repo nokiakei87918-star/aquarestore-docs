@@ -460,8 +460,8 @@
   function initNativeChrome() {
     if (!isNative) return;
     document.documentElement.classList.add(isAndroid ? "android-native" : "ios-native");
-    var isDark = false;
-    try { isDark = localStorage.getItem("uw_theme") === "dark"; } catch (e) {}
+    var isDark = true;
+    try { if (localStorage.getItem("uw_theme") === "light") isDark = false; } catch (e) {}
     setStatusBarTheme(isDark);
     if (plugins.SplashScreen) {
       setTimeout(function () {

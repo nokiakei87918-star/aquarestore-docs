@@ -72,11 +72,11 @@
   }
   window.__UW_CONFIRM__ = openConfirmDialog;
 
-  // Direction B（日光海霧白）× 1鍵專業純黑暗房切換
+  // 預設專業純黑暗房（含氣泡微光）× 1鍵切換日光海霧白
   function initThemeToggle() {
-    var isDark = false;
+    var isDark = true;
     try {
-      isDark = localStorage.getItem("uw_theme") === "dark";
+      if (localStorage.getItem("uw_theme") === "light") isDark = false;
     } catch (e) {}
 
     var metaTheme = document.querySelector('meta[name="theme-color"]');
