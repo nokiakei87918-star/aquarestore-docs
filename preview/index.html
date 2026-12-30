@@ -1615,16 +1615,21 @@
       });
     }
 
-    /* v8.1：預覽與分條導出共用色度轉 RGB（含高光去粉紅／品紅滾降） */
+    /* v11：預覽與分條導出共用色度轉 RGB（含自然鮮豔度回復＋高光去粉紅滾降） */
     function chromaToRgb(Yv, cb, cr) {
-      // 高光區（水面陽光、白色蝦殼、亮氣泡 Y > 0.58）平滑收斂 AI 注入的過量紅色度 (cr > 0.5)，消除粉紅偏色
-      if (cr > 0.5) {
-        var hiRoll = smoothstep(0.58, 0.90, Yv);
-        cr = 0.5 + (cr - 0.5) * (1 - 0.78 * hiRoll);
+      var dcb = cb - 0.5, dcr = cr - 0.5;
+      // 補償 Shallow-UWnet 神經網絡輸出嘅輕微去飽和（中調智能自然鮮豔度 ×1.28，隨飽和度平滑收斂防爆色）
+      var cMag = Math.sqrt(dcb * dcb + dcr * dcr);
+      var vib = 1 + 0.24 * (1 - smoothstep(0.16, 0.36, cMag)) * (1 - 0.55 * smoothstep(0.68, 0.92, Yv));
+      dcb *= vib; dcr *= vib;
+      // 高光去粉紅滾降（水面強陽光 Y > 0.68 平滑收斂過量紅品紅，保留中調橙紅小丑魚與珊瑚）
+      if (dcr > 0) {
+        var hiRoll = smoothstep(0.68, 0.92, Yv);
+        dcr *= (1 - 0.74 * hiRoll);
       }
-      var rr = Yv + 1.402 * (cr - 0.5);
-      var gg = Yv - 0.344136 * (cb - 0.5) - 0.714136 * (cr - 0.5);
-      var bb = Yv + 1.772 * (cb - 0.5);
+      var rr = Yv + 1.402 * dcr;
+      var gg = Yv - 0.344136 * dcb - 0.714136 * dcr;
+      var bb = Yv + 1.772 * dcb;
       return [
         Math.min(1, Math.max(0, rr)),
         Math.min(1, Math.max(0, gg)),
@@ -1695,33 +1700,36 @@
       // 強藍相衝唔上去（實測成品 R/G 得 0.57，錨點 0.79）、偏暖相又拉唔返落嚟、
       // B/G 被釘死 1.05（錨點 1.14）。而家雙向＋放寬鉗制，增益後順手統計亮度。
       var rg = sumR / Math.max(sumG, 1e-6), bg = sumB / Math.max(sumG, 1e-6);
-      var rGain = Math.min(2.4, Math.max(0.75, 0.76 / rg));
-      var bGain = Math.min(1.35, Math.max(0.55, 1.12 / bg));
-      // v11.0 r3: lift 基準改回「增益後均值」（v10.12 語義）——r2 用原始均值會令 lift 偏大、
-      // 中高調更易頂滿（實測 clip_any 18.28% vs 基線 12.28%）。用解析式算，保持單遍。
+      // v11 黃金水下光學錨點：R/G→0.83（自然還原小丑魚橙與珊瑚暖色，同時唔令白沙泛紅）；
+      // B/G→1.06 且上限 1.06（保留深海清水藍唔偏黃，亦唔會對海葵／白條紋強泵藍灰）
+      var rGain = Math.min(2.2, Math.max(0.84, 0.83 / rg));
+      var bGain = Math.min(1.06, Math.max(0.78, 1.06 / bg));
       var avgR = sumR / Math.max(n, 1), avgG = sumG / Math.max(n, 1), avgB = sumB / Math.max(n, 1);
       var meanY2 = (0.299 * avgR * rGain + 0.587 * avgG + 0.114 * avgB * bGain) * 255;
-      var lift = (meanY2 > 0 && meanY2 < 115) ? Math.min(1.5, 115 / meanY2) : 1;
+      var lift = (meanY2 > 0 && meanY2 < 112) ? Math.min(1.38, 112 / meanY2) : 1;
       if (lift < 1.01) lift = 1;
       var doGain = (Math.abs(rGain - 1) > 0.001 || Math.abs(bGain - 1) > 0.001 || lift > 1.001);
       if (doGain) {
         for (i = 0; i < px.length; i += 4) {
           var r0 = px[i] / 255, g0 = px[i + 1] / 255, b0 = px[i + 2] / 255, rg2, bg2, lf;
           if (OPT.highlightProtect) {
-            // 高光加權＋暗部立體保護（v8.1 Anti-Washout：防重青綠水底提亮後發灰）
-            var wG = 1 - smoothstep(0.55, 0.90, Math.max(r0, b0));
             var y0 = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
-            var wL = (1 - smoothstep(0.50, 0.85, y0)) * (0.35 + 0.65 * smoothstep(0.06, 0.28, y0));
-            // 高光加權：只淡出「放大」方向；「壓低」方向（bGain<1 去藍）全段生效
+            var wG = 1 - smoothstep(0.60, 0.90, Math.max(r0, b0));
+            var wL = (1 - smoothstep(0.50, 0.85, y0)) * (0.28 + 0.72 * smoothstep(0.08, 0.30, y0));
             rg2 = rGain >= 1 ? 1 + (rGain - 1) * wG : rGain;
             bg2 = bGain >= 1 ? 1 + (bGain - 1) * wG : bGain;
             lf = 1 + (lift - 1) * wL;
           } else {
             rg2 = rGain; bg2 = bGain; lf = lift;
           }
-          px[i] = Math.min(255, Math.round(r0 * rg2 * lf * 255));
-          px[i + 1] = Math.min(255, Math.round(g0 * lf * 255));
-          px[i + 2] = Math.min(255, Math.round(b0 * bg2 * lf * 255));
+          // 輕柔水霧清晰化（只於中低暗部微減均勻灰霧，保留立體黑位與通透度）
+          var nr = r0 * rg2 * lf, ng = g0 * lf, nb = b0 * bg2 * lf;
+          var mnC = Math.min(nr, ng, nb);
+          var hazeCut = Math.min(0.035, mnC * 0.15) * (1 - smoothstep(0.42, 0.78, mnC));
+          nr = (nr - hazeCut) * 1.03; ng = (ng - hazeCut) * 1.03; nb = (nb - hazeCut) * 1.03;
+          px[i] = Math.min(255, Math.max(0, Math.round(nr * 255)));
+          px[i + 1] = Math.min(255, Math.max(0, Math.round(ng * 255)));
+          px[i + 2] = Math.min(255, Math.max(0, Math.round(nb * 255)));
         }
       }
       var merged = document.createElement("canvas");
@@ -3048,12 +3056,11 @@
         if (shouldCancel && shouldCancel()) throw new Error("dl-cancelled");
       }
       var rg = sumR / Math.max(sumG, 1e-6), bg = sumB / Math.max(sumG, 1e-6);
-      var rGain = Math.min(2.4, Math.max(0.75, 0.76 / rg));
-      var bGain = Math.min(1.35, Math.max(0.55, 1.12 / bg));
-      // v11.0 r3: 與預覽同一 lift 基準（增益後均值）
+      var rGain = Math.min(2.2, Math.max(0.84, 0.83 / rg));
+      var bGain = Math.min(1.06, Math.max(0.78, 1.06 / bg));
       var avgR = sumR / Math.max(n, 1), avgG = sumG / Math.max(n, 1), avgB = sumB / Math.max(n, 1);
       var meanY2 = (0.299 * avgR * rGain + 0.587 * avgG + 0.114 * avgB * bGain) * 255;
-      var lift = (meanY2 > 0 && meanY2 < 115) ? Math.min(1.5, 115 / meanY2) : 1;
+      var lift = (meanY2 > 0 && meanY2 < 112) ? Math.min(1.38, 112 / meanY2) : 1;
       if (lift < 1.01) lift = 1;
       return { rGain: rGain, bGain: bGain, lift: lift };
     }
@@ -3066,20 +3073,22 @@
         var rr = rgbS[0], gg = rgbS[1], bb = rgbS[2];
         if (doGain) {
           if (OPT.highlightProtect) {
-            // 高光加權＋暗部立體保護：同預覽逐像素一致，確保「所見即所得」
-            var wG = 1 - smoothstep(0.55, 0.90, Math.max(rr, bb));
             var y0v = 0.299 * rr + 0.587 * gg + 0.114 * bb;
-            var wL = (1 - smoothstep(0.50, 0.85, y0v)) * (0.35 + 0.65 * smoothstep(0.06, 0.28, y0v));
+            var wG = 1 - smoothstep(0.60, 0.90, Math.max(rr, bb));
+            var wL = (1 - smoothstep(0.50, 0.85, y0v)) * (0.28 + 0.72 * smoothstep(0.08, 0.30, y0v));
             rr = rr * (gains.rGain >= 1 ? (1 + (gains.rGain - 1) * wG) : gains.rGain) * (1 + (gains.lift - 1) * wL);
             gg = gg * (1 + (gains.lift - 1) * wL);
             bb = bb * (gains.bGain >= 1 ? (1 + (gains.bGain - 1) * wG) : gains.bGain) * (1 + (gains.lift - 1) * wL);
           } else {
             rr *= gains.rGain * gains.lift; gg *= gains.lift; bb *= gains.bGain * gains.lift;
           }
+          var mnC = Math.min(rr, gg, bb);
+          var hazeCut = Math.min(0.035, mnC * 0.15) * (1 - smoothstep(0.42, 0.78, mnC));
+          rr = (rr - hazeCut) * 1.03; gg = (gg - hazeCut) * 1.03; bb = (bb - hazeCut) * 1.03;
         }
-        px[i * 4] = Math.min(255, Math.round(rr * 255));
-        px[i * 4 + 1] = Math.min(255, Math.round(gg * 255));
-        px[i * 4 + 2] = Math.min(255, Math.round(bb * 255));
+        px[i * 4] = Math.min(255, Math.max(0, Math.round(rr * 255)));
+        px[i * 4 + 1] = Math.min(255, Math.max(0, Math.round(gg * 255)));
+        px[i * 4 + 2] = Math.min(255, Math.max(0, Math.round(bb * 255)));
         px[i * 4 + 3] = 255;
       }
       return out;
