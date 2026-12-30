@@ -1,7 +1,7 @@
 /* native-ui.js — Native iOS 3-Zone Pro Photo Editor Controller (v3 — Team A & B Audited)
  * 1. 精準 fitStageCanvas()（完整支援 rot90 90°/270° 寬高互換＋零裁切＋零雙重變換）。
  * 2. 6 大原生分頁（AI / 基礎 / 色彩 / 人像 / 細節 / 構圖）與 More Menu (•••) 防誤觸設計。
- * 3. exitToHome() 乾淨釋放記憶體緩衝與直方圖狀態；trySampleBtn 保留錯誤提示不被 finally 覆蓋。
+ * 3. exitToHome() 乾淨釋放記憶體緩衝與直方圖狀態。
  */
 (function () {
   "use strict";
@@ -667,48 +667,6 @@
         haptic("light");
         var fi = $("fileInput");
         if (fi) fi.click();
-      });
-    }
-
-    var sampleBtn = $("trySampleBtn");
-    if (sampleBtn) {
-      sampleBtn.addEventListener("click", async function (ev) {
-        ev.stopPropagation();
-        if (isExporting()) return;
-        haptic("medium");
-        var labelSpan = sampleBtn.querySelector(".btn-label");
-        var origText = labelSpan ? labelSpan.textContent : sampleBtn.textContent;
-        var token = (typeof window.__UW_BEGIN_IMPORT_TOKEN__ === "function") ? window.__UW_BEGIN_IMPORT_TOKEN__() : 0;
-        sampleBtn.disabled = true;
-        if (labelSpan) labelSpan.textContent = "載入範例潛水相…";
-        try {
-          var res = await fetch("./sample-dive.jpg");
-          if (!res.ok) throw new Error("無法載入範例相片");
-          var blob = await res.blob();
-          // 若等待期間用戶已自行選相或返回，直接丟棄遲返範例
-          if (token && typeof window.__UW_IS_IMPORT_TOKEN_VALID__ === "function" && !window.__UW_IS_IMPORT_TOKEN_VALID__(token)) {
-            if (labelSpan) labelSpan.textContent = origText;
-            return;
-          }
-          var file = new File([blob], "sample_underwater_reef.jpg", { type: "image/jpeg" });
-          if (typeof window.__UW_HANDLE_FILE__ === "function") {
-            window.__UW_HANDLE_FILE__(file);
-          } else {
-            var fi = $("fileInput");
-            if (fi && typeof DataTransfer !== "undefined") {
-              var dt = new DataTransfer();
-              dt.items.add(file);
-              fi.files = dt.files;
-              fi.dispatchEvent(new Event("change"));
-            }
-          }
-          if (labelSpan) labelSpan.textContent = origText;
-        } catch (err) {
-          if (labelSpan) labelSpan.textContent = "載入失敗，請直接選取相片";
-          setTimeout(function () { if (labelSpan) labelSpan.textContent = origText; }, 2200);
-        } finally {
-          sampleBtn.disabled = false;
-        }
       });
     }
   }
