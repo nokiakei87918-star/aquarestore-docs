@@ -354,6 +354,9 @@
       if (targetKey !== "ai" && typeof window.__UW_CANCEL_WB_SAMPLING__ === "function") {
         window.__UW_CANCEL_WB_SAMPLING__();
       }
+      if (targetKey === "skin" && typeof window.__UW_ENSURE_PERSON_NOW__ === "function") {
+        window.__UW_ENSURE_PERSON_NOW__();
+      }
       tabs.forEach(function (t) {
         var active = t.getAttribute("data-tab") === targetKey;
         t.classList.toggle("active", active);

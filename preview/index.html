@@ -445,6 +445,16 @@
         </div>
         <div class="canvas-stage-wrap" id="canvasStageWrap">
           <button class="zoom-reset-pill hidden" id="zoomResetBtn" type="button" aria-label="重置相片縮放">100% · 重置</button>
+          <div class="ai-stage-overlay hidden" id="aiStageOverlay" role="status" aria-live="polite">
+            <div class="ai-scan-beam" aria-hidden="true"></div>
+            <div class="ai-stage-pill">
+              <span class="ai-spinner" aria-hidden="true"></span>
+              <div class="ai-stage-copy">
+                <strong id="aiOverlayTitle">AI 正在還原水下色彩…</strong>
+                <small id="aiOverlaySub">本機離線運算中，請稍候 1–2 秒</small>
+              </div>
+            </div>
+          </div>
           <div class="stage hidden sticky" id="stage">
             <canvas class="result" id="resultCanvas"></canvas>
             <div class="orig-clip" id="origClipWrap">
@@ -844,6 +854,18 @@
       statusEl.className = "status " + mode;
       statusText.textContent = text;
     }
+    function showAiOverlay(title, sub) {
+      var ov = $("aiStageOverlay");
+      if (!ov) return;
+      var t = $("aiOverlayTitle"), s = $("aiOverlaySub");
+      if (t && title) t.textContent = title;
+      if (s && sub) s.textContent = sub;
+      ov.classList.remove("hidden");
+    }
+    function hideAiOverlay() {
+      var ov = $("aiStageOverlay");
+      if (ov) ov.classList.add("hidden");
+    }
     var errAutoTimer = null;
     function showError(msg) {
       var errTxt = $("errBoxText");
@@ -1206,7 +1228,7 @@
           skinCache = null; skinCacheKey = "";
           // 原圖版檢測可能喺未還原圖上誤觸自動停用；AI 版人物圖先係準嘅，到咗要翻生
           if (fromAi && skinAutoOff) { skinAutoOff = false; updateSkinUI(); }
-          requestRender();
+          requestRender(false, true);
         } catch (e) { /* 處理失敗：保留舊檢測 */ }
       }).catch(function () { personBusy = false; });
     }
@@ -1359,6 +1381,7 @@
         var dr = $("dlResult"); if (dr) dr.classList.add("hidden");
       } catch (e0) {}
       setStatus("error", "相片載入失敗");
+      hideAiOverlay();
       showError(msg);
     }
 
@@ -1534,25 +1557,28 @@
       }
       executeAiReoptimize();
     }
-    /* v7: AI 自動微調 — 分析相片統計，自動設定一組參數 */
+    /* v8.1: AI 自動微調 — 按水下攝影亮度基準（0.48–0.50）＋高光佔比限幅，防過曝泛黃 */
     function aiAutoTune() {
       var base = lastBasePv || (origPv ? origPv.getContext("2d").getImageData(0,0,pvW,pvH) : null);
       if (!base) { showError("未有相片。"); return; }
       var d = base.data, n = pvW * pvH, i;
-      var sR=0, sG=0, sB=0, sY=0;
+      var sR=0, sG=0, sB=0, hiCnt=0;
       for (i = 0; i < n; i++) {
-        sR += d[i*4]; sG += d[i*4+1]; sB += d[i*4+2];
+        var r = d[i*4], g = d[i*4+1], b = d[i*4+2];
+        sR += r; sG += g; sB += b;
+        if (0.299*r + 0.587*g + 0.114*b > 210) hiCnt++;
       }
       sR/=n; sG/=n; sB/=n;
-      var rg = sR/Math.max(sG,1), bg = sB/Math.max(sG,1);
+      var rg = sR/Math.max(sG,1);
       var bright = (0.299*sR+0.587*sG+0.114*sB)/255;
-      // 目標：R/G→0.85, B/G→1.05, 亮度→0.62
-      var tempV = Math.round(Math.max(-100, Math.min(100, (0.85-rg)*120)));
-      var brightV = Math.round(Math.max(-50, Math.min(50, (0.62-bright)*100)));
-      var satV = rg < 0.5 ? 15 : 0; // 好藍就加少少飽和
+      var hiFrac = hiCnt / Math.max(n, 1);
+      var targetBright = hiFrac > 0.08 ? 0.45 : 0.50;
+      var tempV = Math.round(Math.max(-35, Math.min(35, (0.80-rg)*90)));
+      var brightV = Math.round(Math.max(-25, Math.min(18, (targetBright-bright)*85)));
+      var satV = rg < 0.45 ? 10 : 0;
       setSlider("temp", tempV);
       setSlider("bright", brightV);
-      setSlider("p_saturation", satV); // v10.7：舊版寫錯 id（"saturation" 唔存在），飽和度永遠 set 唔到
+      setSlider("p_saturation", satV);
       setSlider("aiStrength", 100);
       requestRender();
       if (window.__UW_EXT__ && typeof window.__UW_EXT__.pushSnapshot === "function") {
@@ -1574,11 +1600,34 @@
       var seq0 = photoSeq, img0 = imageId;
       aiBusy = true;
       syncExportReadyState();
-      setStatus("busy", "AI 還原緊…");
-      // 等一 frame 先，等狀態文字畫出嚟（先鎖定序號防 20ms 內換相錯跑）
+      setStatus("busy", reoptPending ? "AI 重新還原緊（由原圖）…" : "AI 還原緊…");
+      showAiOverlay(
+        reoptPending ? "正在由原圖重新還原…" : "AI 正在還原水下色彩…",
+        "本機離線運算中，請稍候 1–2 秒"
+      );
+      // 確保瀏覽器先完整繪製出原圖與液態玻璃掃描提示，再進入主執行緒 WASM 推理
       requestAnimationFrame(function () {
-        setTimeout(function () { doRunAI(seq0, img0); }, 20);
+        requestAnimationFrame(function () {
+          setTimeout(function () { doRunAI(seq0, img0); }, 45);
+        });
       });
+    }
+
+    /* v8.1：預覽與分條導出共用色度轉 RGB（含高光去粉紅／品紅滾降） */
+    function chromaToRgb(Yv, cb, cr) {
+      // 高光區（水面陽光、白色蝦殼、亮氣泡 Y > 0.58）平滑收斂 AI 注入的過量紅色度 (cr > 0.5)，消除粉紅偏色
+      if (cr > 0.5) {
+        var hiRoll = smoothstep(0.58, 0.90, Yv);
+        cr = 0.5 + (cr - 0.5) * (1 - 0.78 * hiRoll);
+      }
+      var rr = Yv + 1.402 * (cr - 0.5);
+      var gg = Yv - 0.344136 * (cb - 0.5) - 0.714136 * (cr - 0.5);
+      var bb = Yv + 1.772 * (cb - 0.5);
+      return [
+        Math.min(1, Math.max(0, rr)),
+        Math.min(1, Math.max(0, gg)),
+        Math.min(1, Math.max(0, bb))
+      ];
     }
 
     /* ============ v2: chroma/luma 分離 + 自適應暖色 ============ */
@@ -1624,17 +1673,15 @@
         }
       }
       for (i = 0; i < n; i++) { cbS[i] /= ws[i]; crS[i] /= ws[i]; }
-      // 4. 合併：Y ← 原圖，CbCr ← 平滑後 AI；逐像素轉回 RGB
+      // 4. 合併：Y ← 原圖，CbCr ← 平滑後 AI；經高光去粉紅滾降轉回 RGB
       var out = new ImageData(w, h);
       var px = out.data;
       var sumR = 0, sumG = 0, sumB = 0;
-      var cb, cr, rr, gg, bb;
+      var cb, cr, rgb, rr, gg, bb;
       for (i = 0; i < n; i++) {
         cb = cbS[i]; cr = crS[i];
-        rr = Y[i] + 1.402*(cr-0.5);
-        gg = Y[i] - 0.344136*(cb-0.5) - 0.714136*(cr-0.5);
-        bb = Y[i] + 1.772*(cb-0.5);
-        rr = Math.min(1, Math.max(0, rr)); gg = Math.min(1, Math.max(0, gg)); bb = Math.min(1, Math.max(0, bb));
+        rgb = chromaToRgb(Y[i], cb, cr);
+        rr = rgb[0]; gg = rgb[1]; bb = rgb[2];
         px[i*4] = Math.round(rr*255); px[i*4+1] = Math.round(gg*255); px[i*4+2] = Math.round(bb*255); px[i*4+3] = 255;
         sumR += rr; sumG += gg; sumB += bb;
       }
@@ -1659,12 +1706,11 @@
         for (i = 0; i < px.length; i += 4) {
           var r0 = px[i] / 255, g0 = px[i + 1] / 255, b0 = px[i + 2] / 255, rg2, bg2, lf;
           if (OPT.highlightProtect) {
-            // 高光加權（Ray 校準：窗口提前、lift 保持 1.5 → 提亮回 100%、死白僅 1.8%）
+            // 高光加權＋暗部立體保護（v8.1 Anti-Washout：防重青綠水底提亮後發灰）
             var wG = 1 - smoothstep(0.55, 0.90, Math.max(r0, b0));
             var y0 = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
-            var wL = 1 - smoothstep(0.50, 0.85, y0);
-            // 高光加權（Ray 校準）：只淡出「放大」方向；「壓低」方向（bGain<1 去藍）
-            // 必須全段生效，否則中調去藍、高光留藍會造成色溫斷層（v11.0 r3 實測）
+            var wL = (1 - smoothstep(0.50, 0.85, y0)) * (0.35 + 0.65 * smoothstep(0.06, 0.28, y0));
+            // 高光加權：只淡出「放大」方向；「壓低」方向（bGain<1 去藍）全段生效
             rg2 = rGain >= 1 ? 1 + (rGain - 1) * wG : rGain;
             bg2 = bGain >= 1 ? 1 + (bGain - 1) * wG : bGain;
             lf = 1 + (lift - 1) * wL;
@@ -1742,10 +1788,10 @@
             // + 自適應暖色 — 拉向 R/G=0.85, B/G=1.05（解決 AI 偏藍偏冷）
             buildChromaAiPv(outCanvas, pvW, pvH);
             aiPvEv = getParams().exposure; // v10.7: 記低呢層顏色按邊個 RAW 曝光值嘅亮度建立
-            ensurePerson(true); // v10.5: 用還原圖重計人物概率（靚過原圖版）
             aiBusy = false;
             var wasReopt = reoptPending;
             reoptPending = false;
+            hideAiOverlay();
             setStatus("ready", wasReopt ? "AI 重新還原完成" : "AI 還原完成");
             requestRender();
             syncExportReadyState();
@@ -1754,9 +1800,18 @@
                 window.__UW_EXT__.pushSnapshot();
               }
               if (typeof window.__UW_TOAST__ === "function") window.__UW_TOAST__("已完成 AI 重新還原");
+            } else {
+              if (typeof window.__UW_TOAST__ === "function") window.__UW_TOAST__("AI 還原完成，拖動中線對比原圖");
             }
+            // 錯峰延後執行人物分割（PP-HumanSeg），避免入相瞬間連續兩次 CPU 停頓
+            setTimeout(function () {
+              if (seq0 === photoSeq && img0 === imageId && (origImg || rawMode)) {
+                ensurePerson(true);
+              }
+            }, 350);
           } catch (e2) {
             aiBusy = false;
+            hideAiOverlay();
             setStatus("error", "AI 輸出處理失敗");
             showError("AI 推理輸出處理出錯：" + (e2 && e2.message ? e2.message : e2));
             syncExportReadyState();
@@ -1764,6 +1819,7 @@
         }).catch(function (err) {
           if (seq0 !== photoSeq || img0 !== imageId) return;
           aiBusy = false;
+          hideAiOverlay();
           setStatus("error", "AI 推理失敗");
           showError("AI 推理出錯：" + (err && err.message ? err.message : err) + "。可以將 AI 強度設為 0%，淨用手動微調。");
           syncExportReadyState();
@@ -1771,6 +1827,7 @@
       } catch (e) {
         if (seq0 === photoSeq && img0 === imageId) {
           aiBusy = false;
+          hideAiOverlay();
           setStatus("error", "AI 推理失敗");
           showError("AI 推理出錯：" + (e && e.message ? e.message : e) + "。可以將 AI 強度設為 0%，淨用手動微調。");
           syncExportReadyState();
@@ -2484,9 +2541,11 @@
       if (window.__UW_EXT__) window.__UW_EXT__.onPreviewRendered();
     }
 
-    function requestRender(fast) {
-      editRev++;
-      if (!dlBusy) invalidateExportArtifact();
+    function requestRender(fast, preserveExport) {
+      if (!preserveExport) {
+        editRev++;
+        if (!dlBusy) invalidateExportArtifact();
+      }
       dlCacheDrop(); // v10.9: 任何調整都作廢導出緩存（函數喺下載段定義，宣告會 hoist）
       if (fast) {
         scheduleFullRender();
@@ -2969,13 +3028,10 @@
         for (var yy2 = kTop; yy2 < kBot; yy2++) {
           for (var xx2 = 0; xx2 < tw; xx2++) {
             var i = yy2 * tw + xx2;
-            var Yv = core.Y[i], cb = core.cbS[i], cr = core.crS[i];
-            var rr = Yv + 1.402 * (cr - 0.5);
-            var gg = Yv - 0.344136 * (cb - 0.5) - 0.714136 * (cr - 0.5);
-            var bb = Yv + 1.772 * (cb - 0.5);
-            sumR += Math.min(1, Math.max(0, rr));
-            sumG += Math.min(1, Math.max(0, gg));
-            sumB += Math.min(1, Math.max(0, bb));
+            var rgbG = chromaToRgb(core.Y[i], core.cbS[i], core.crS[i]);
+            sumR += rgbG[0];
+            sumG += rgbG[1];
+            sumB += rgbG[2];
           }
         }
         if (progress) progress("準備顏色層");
@@ -2997,18 +3053,14 @@
       var out = new ImageData(tw, rows), px = out.data;
       var doGain = (Math.abs(gains.rGain - 1) > 0.001 || Math.abs(gains.bGain - 1) > 0.001 || gains.lift > 1.001);
       for (var i = 0; i < tw * rows; i++) {
-        var Yv = core.Y[i], cb = core.cbS[i], cr = core.crS[i];
-        var rr = Yv + 1.402 * (cr - 0.5);
-        var gg = Yv - 0.344136 * (cb - 0.5) - 0.714136 * (cr - 0.5);
-        var bb = Yv + 1.772 * (cb - 0.5);
-        rr = Math.min(1, Math.max(0, rr)); gg = Math.min(1, Math.max(0, gg)); bb = Math.min(1, Math.max(0, bb));
+        var rgbS = chromaToRgb(core.Y[i], core.cbS[i], core.crS[i]);
+        var rr = rgbS[0], gg = rgbS[1], bb = rgbS[2];
         if (doGain) {
           if (OPT.highlightProtect) {
-            // 高光加權：同預覽逐像素一致，避免「所見非所得」
+            // 高光加權＋暗部立體保護：同預覽逐像素一致，確保「所見即所得」
             var wG = 1 - smoothstep(0.55, 0.90, Math.max(rr, bb));
             var y0v = 0.299 * rr + 0.587 * gg + 0.114 * bb;
-            var wL = 1 - smoothstep(0.50, 0.85, y0v);
-            // 同預覽：只淡出放大方向，壓低方向（去藍）全段生效
+            var wL = (1 - smoothstep(0.50, 0.85, y0v)) * (0.35 + 0.65 * smoothstep(0.06, 0.28, y0v));
             rr = rr * (gains.rGain >= 1 ? (1 + (gains.rGain - 1) * wG) : gains.rGain) * (1 + (gains.lift - 1) * wL);
             gg = gg * (1 + (gains.lift - 1) * wL);
             bb = bb * (gains.bGain >= 1 ? (1 + (gains.bGain - 1) * wG) : gains.bGain) * (1 + (gains.lift - 1) * wL);
@@ -4609,9 +4661,9 @@
       editRev++;
       exportedEditRev = -1;
       aiBusy = false;
+      hideAiOverlay();
       invalidateExportArtifact();
-      personProb = null; personSeq = -1; personFromAi = false; // v10.5: 新相要重計人物
-      ensurePerson(false);
+      personProb = null; personSeq = -1; personFromAi = false; // v10.5: 新相要重計人物（延至 AI 完成後錯峰執行）
       skinCache = null; skinCacheKey = "";
       lastSkinPct = 0; /* P1-2：新相未計皮膚之前，唔好顯示上一張嘅覆蓋率 */
       skinOn = true; skinAutoOff = false; skinMaskView = false;
@@ -4674,6 +4726,7 @@
       photoSeq++;
       importTokenSeq++;
       aiBusy = false;
+      hideAiOverlay();
       invalidateExportArtifact();
       dlCacheDrop();
       setSampling(false);
@@ -4682,6 +4735,11 @@
       syncExportReadyState();
     };
     window.__UW_UPDATE_DL_NOTES__ = updateDlTierNotes;
+    window.__UW_ENSURE_PERSON_NOW__ = function () {
+      if ((origImg || rawMode) && !aiBusy && personSeq !== photoSeq) {
+        ensurePerson(!!aiPv);
+      }
+    };
     // P0-4: 行動裝置（decodeMP < 20）預設即強制半尺寸解碼，收起無效開關並如實標示
     (function syncRawCapabilityCard() {
       if (DEV_TIER.decodeMP < 20) {
